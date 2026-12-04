@@ -18,7 +18,7 @@ if (Test-Path "D:\Acer-File") {
 
     if ($localIpObj) {
         $pcIp = $localIpObj.IPAddress
-        # Replace whatever the last number is with .2 (e.g., 172.16.50.150 -> 172.16.50.2)
+        # Replace whatever the last number is with .2 (e.g., 172.16.199.150 -> 172.16.199.2)
         $ipAddress = $pcIp -replace '\.\d+$', '.2'
     } else {
         # Fallback to WMI if Get-NetIPAddress is unavailable

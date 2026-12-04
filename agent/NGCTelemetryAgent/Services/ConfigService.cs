@@ -49,7 +49,7 @@ public class ConfigService
         {
             return $"{uri.Scheme}://{uri.Authority}";
         }
-        return "http://172.16.50.2";
+        return "http://172.16.199.2";
     }
 
     private static string DetectDefaultServerUrl()
@@ -83,6 +83,6 @@ public class ConfigService
         }
         catch { }
 
-        return "http://172.16.50.2/api/system-status";
+        return "http://172.16.199.2/api/system-status";
     }
 }

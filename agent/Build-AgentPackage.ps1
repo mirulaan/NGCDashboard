@@ -173,6 +173,10 @@ if exist "%SRC_DIR%agent-manifest.json" (
     )
 )
 
+REM Reset inherited NTFS permissions and grant IIS Anonymous/AppPool read access (prevents IIS 401.3)
+icacls "%IIS_UPDATE%" /reset /T >NUL 2>&1
+icacls "%IIS_UPDATE%" /grant "IIS_IUSRS:(OI)(CI)R" /grant "IUSR:(OI)(CI)R" /T >NUL 2>&1
+
 echo [SUCCESS] Moved NGCTelemetryAgent v$agentVersion to:
 echo   %IIS_UPDATE%\NGCTelemetryAgent.exe
 echo   %IIS_UPDATE%\agent-manifest.json

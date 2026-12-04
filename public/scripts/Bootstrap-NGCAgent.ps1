@@ -53,15 +53,17 @@ if ([string]::IsNullOrWhiteSpace($ServerIp)) {
         if ($localIp) {
             $ServerIp = $localIp -replace '\.\d+$', '.2'
         } else {
-            $ServerIp = "172.16.50.2" # Fallback default
+            $ServerIp = "172.16.199.2" # Fallback default (Plant 7: 172.16.197.2, Plant 8: 172.16.198.2, Plant 9: 172.16.199.2)
         }
     }
 }
 Write-BootstrapLog "Target NGC Dashboard Server: $ServerIp"
 
 $apiUrl = "http://$ServerIp/api/system-status"
-$downloadUrl = "http://$ServerIp/scripts/NGCTelemetryAgent.zip"
+$updateExeUrl = "http://$ServerIp/scripts/update/NGCTelemetryAgent.exe"
+$manifestUrl = "http://$ServerIp/scripts/update/agent-manifest.json"
 $binaryFallbackUrl = "http://$ServerIp/scripts/NGCTelemetryAgent.exe"
+$zipFallbackUrl = "http://$ServerIp/scripts/NGCTelemetryAgent.zip"
 $targetExe = "$agentDir\NGCTelemetryAgent.exe"
 
 # 3b. STOP RUNNING AGENT BEFORE BINARY REPLACEMENT
@@ -88,32 +90,65 @@ try {
     Remove-Item -Path $pawnIoExe -Force -ErrorAction SilentlyContinue
 }
 
-# 4. DOWNLOAD AGENT ARTIFACTS
-$zipPath = "$agentDir\agent_package.zip"
+# 4. DOWNLOAD AGENT ARTIFACTS (Prefer /scripts/update/NGCTelemetryAgent.exe + SHA-256 verification)
 $downloadSucceeded = $false
+$expectedSha = ""
 
 try {
-    Write-BootstrapLog "Attempting package download from $downloadUrl..."
-    Invoke-WebRequest -Uri $downloadUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 30
-    if ((Test-Path $zipPath) -and (Get-Item $zipPath).Length -gt 10000) {
-        Write-BootstrapLog "Extracting package to $agentDir..."
-        Expand-Archive -Path $zipPath -DestinationPath $agentDir -Force
-        Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
+    $manifestResp = Invoke-WebRequest -Uri $manifestUrl -UseBasicParsing -TimeoutSec 10 -ErrorAction Stop
+    $manifestObj = $manifestResp.Content | ConvertFrom-Json
+    if ($manifestObj -and $manifestObj.sha256) {
+        $expectedSha = $manifestObj.sha256.ToString().Trim().ToLowerInvariant()
+        Write-BootstrapLog "Found update manifest v$($manifestObj.version) (SHA-256: $expectedSha)."
+    }
+} catch {
+    Write-BootstrapLog "Update manifest not found or unreachable; proceeding with direct binary download." "INFO"
+}
+
+$stagedExe = "$agentDir\NGCTelemetryAgent.download.exe"
+try {
+    Write-BootstrapLog "Downloading binary from $updateExeUrl..."
+    Invoke-WebRequest -Uri $updateExeUrl -OutFile $stagedExe -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+    if ((Test-Path $stagedExe) -and (Get-Item $stagedExe).Length -gt 100000) {
+        if (-not [string]::IsNullOrWhiteSpace($expectedSha)) {
+            $actualSha = (Get-FileHash -Path $stagedExe -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualSha -ne $expectedSha) {
+                throw "SHA-256 mismatch! Expected $expectedSha, got $actualSha."
+            }
+            Write-BootstrapLog "SHA-256 checksum verified." "SUCCESS"
+        }
+        Move-Item -Path $stagedExe -Destination $targetExe -Force
         $downloadSucceeded = $true
     }
 } catch {
-    Write-BootstrapLog "Package zip download failed: $($_.Exception.Message). Falling back to direct binary..." "WARNING"
+    Remove-Item -Path $stagedExe -Force -ErrorAction SilentlyContinue
+    Write-BootstrapLog "Primary download from /scripts/update/ failed: $($_.Exception.Message). Trying fallback..." "WARNING"
 }
 
 if (-not $downloadSucceeded) {
     try {
-        Write-BootstrapLog "Downloading standalone binary from $binaryFallbackUrl..."
-        Invoke-WebRequest -Uri $binaryFallbackUrl -OutFile $targetExe -UseBasicParsing -TimeoutSec 30
-        if (Test-Path $targetExe) {
+        Write-BootstrapLog "Downloading fallback binary from $binaryFallbackUrl..."
+        Invoke-WebRequest -Uri $binaryFallbackUrl -OutFile $targetExe -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+        if ((Test-Path $targetExe) -and (Get-Item $targetExe).Length -gt 100000) {
             $downloadSucceeded = $true
         }
     } catch {
-        Write-BootstrapLog "Binary download failed: $($_.Exception.Message)" "ERROR"
+        Write-BootstrapLog "Fallback binary download failed: $($_.Exception.Message). Trying zip..." "WARNING"
+    }
+}
+
+if (-not $downloadSucceeded) {
+    $zipPath = "$agentDir\agent_package.zip"
+    try {
+        Write-BootstrapLog "Downloading fallback package from $zipFallbackUrl..."
+        Invoke-WebRequest -Uri $zipFallbackUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+        if ((Test-Path $zipPath) -and (Get-Item $zipPath).Length -gt 10000) {
+            Expand-Archive -Path $zipPath -DestinationPath $agentDir -Force
+            Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
+            $downloadSucceeded = $true
+        }
+    } catch {
+        Write-BootstrapLog "Zip fallback download failed: $($_.Exception.Message)" "ERROR"
     }
 }
 

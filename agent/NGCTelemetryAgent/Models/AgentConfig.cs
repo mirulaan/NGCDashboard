@@ -5,7 +5,7 @@ namespace NGCTelemetryAgent.Models;
 public class AgentConfig
 {
     [JsonPropertyName("ServerUrl")]
-    public string ServerUrl { get; set; } = "http://172.16.50.2/api/system-status";
+    public string ServerUrl { get; set; } = "http://172.16.199.2/api/system-status";
 
     [JsonPropertyName("PushIntervalSeconds")]
     public int PushIntervalSeconds { get; set; } = 300;

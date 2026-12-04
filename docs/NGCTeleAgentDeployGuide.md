@@ -23,7 +23,7 @@ This guide details the deployment of **NGC Telemetry Agent** across optical insp
 
 ## 2. Phase 1: Plant Dashboard Server (IIS) Preparation
 
-Perform these steps on the **Plant Dashboard Server** (e.g., `172.16.50.2` or `192.168.100.243`):
+Perform these steps on the **Plant Dashboard Server** (Plant 7: `172.16.197.2`, Plant 8: `172.16.198.2`, Plant 9: `172.16.199.2`, Dev: `192.168.100.243`):
 
 ### Step 1.1: Pull Latest Repository & Update IIS
 Open PowerShell as Administrator:
@@ -85,7 +85,7 @@ cd C:\inetpub\wwwroot\NGCDashboard\scripts
 .\Deploy-AgentFleet.ps1 -Plant "9"
 
 # Or specify target IPs explicitly:
-.\Deploy-AgentFleet.ps1 -TargetIps "172.16.50.101","172.16.50.102","172.16.50.103"
+.\Deploy-AgentFleet.ps1 -TargetIps "172.16.199.101","172.16.199.102","172.16.199.103"
 ```
 
 **What the deployer does automatically on each machine:**
@@ -105,7 +105,7 @@ To validate on a single pilot machine before fleet-wide rollout:
 1. Open PowerShell as Administrator on the target edge PC (or via remote PowerShell).
 2. Execute the one-liner bootstrap command:
 ```powershell
-Invoke-WebRequest -Uri "http://172.16.50.2/scripts/Bootstrap-NGCAgent.ps1" -OutFile "$env:TEMP\bootstrap.ps1" -UseBasicParsing; & "$env:TEMP\bootstrap.ps1"
+Invoke-WebRequest -Uri "http://172.16.199.2/scripts/Bootstrap-NGCAgent.ps1" -OutFile "$env:TEMP\bootstrap.ps1" -UseBasicParsing; & "$env:TEMP\bootstrap.ps1"
 ```
 
 ---
@@ -116,7 +116,7 @@ The agent automatically creates and reads `C:\Hardware\NGCTelemetryAgent\config.
 
 ```json
 {
-  "ServerUrl": "http://172.16.50.2/api/system-status",
+  "ServerUrl": "http://172.16.199.2/api/system-status",
   "PushIntervalSeconds": 300,
   "BackupScheduleTime": "18:00:00",
   "SftpHost": "172.16.207.14",
