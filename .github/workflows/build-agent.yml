@@ -36,4 +36,5 @@ jobs:
             agent/dist/NGCTelemetryAgent.exe
             agent/dist/NGCTelemetryAgent.zip
             agent/dist/agent-manifest.json
+            agent/dist/PawnIO_setup.exe
             agent/dist/Deploy-ToServer.bat

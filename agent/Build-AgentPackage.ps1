@@ -132,13 +132,38 @@ for ($attempt = 1; $attempt -le 5; $attempt++) {
     }
 }
 
+# 6b. Download PawnIO_setup.exe (or copy from agent\packages\ if offline)
+$pawnIoDestination = Join-Path $OutputDir "PawnIO_setup.exe"
+$pawnIoCached = Join-Path $localNugetDir "PawnIO_setup.exe"
+$pawnIoUrl = "https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe"
+
+if (Test-Path $pawnIoCached) {
+    Copy-Item -Path $pawnIoCached -Destination $pawnIoDestination -Force
+    Write-Host "Copied cached PawnIO_setup.exe from $localNugetDir" -ForegroundColor Cyan
+} else {
+    try {
+        Write-Host "Downloading official PawnIO_setup.exe..." -ForegroundColor Yellow
+        Invoke-WebRequest -Uri $pawnIoUrl -OutFile $pawnIoDestination -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+        if ((Test-Path $pawnIoDestination) -and (Get-Item $pawnIoDestination).Length -gt 100000) {
+            Write-Host "Downloaded PawnIO_setup.exe ($(([math]::Round((Get-Item $pawnIoDestination).Length / 1MB, 2))) MB)" -ForegroundColor Green
+        } else {
+            Remove-Item -Path $pawnIoDestination -Force -ErrorAction SilentlyContinue
+            Write-Warning "Downloaded PawnIO_setup.exe was invalid."
+        }
+    } catch {
+        Remove-Item -Path $pawnIoDestination -Force -ErrorAction SilentlyContinue
+        Write-Warning "Could not download PawnIO_setup.exe (offline?): $($_.Exception.Message)"
+    }
+}
+
 # 7. Generate 1-Click Server Deploy Script (Deploy-ToServer.bat)
 $deployBatPath = Join-Path $OutputDir "Deploy-ToServer.bat"
 $deployBatContent = @"
 @echo off
 setlocal
 set "SRC_DIR=%~dp0"
-set "IIS_UPDATE=C:\inetpub\wwwroot\NGCDashboard\public\scripts\update"
+set "IIS_SCRIPTS=C:\inetpub\wwwroot\NGCDashboard\public\scripts"
+set "IIS_UPDATE=%IIS_SCRIPTS%\update"
 
 echo ==========================================================
 echo   NGC Telemetry Agent v$agentVersion - Deploy to IIS Server
@@ -175,6 +200,19 @@ if exist "%SRC_DIR%agent-manifest.json" (
     del /F /Q "%SRC_DIR%agent-manifest.json" >NUL 2>&1
 )
 
+if exist "%SRC_DIR%PawnIO_setup.exe" (
+    copy /Y "%SRC_DIR%PawnIO_setup.exe" "%IIS_SCRIPTS%\PawnIO_setup.exe" >NUL
+    if errorlevel 1 (
+        echo [ERROR] Failed to copy PawnIO_setup.exe to %IIS_SCRIPTS%
+        pause
+        exit /b 1
+    )
+    del /F /Q "%SRC_DIR%PawnIO_setup.exe" >NUL 2>&1
+    icacls "%IIS_SCRIPTS%\PawnIO_setup.exe" /inheritance:e >NUL 2>&1
+    icacls "%IIS_SCRIPTS%\PawnIO_setup.exe" /reset >NUL 2>&1
+    icacls "%IIS_SCRIPTS%\PawnIO_setup.exe" /grant "IIS_IUSRS:R" /grant "IUSR:R" /grant "Users:R" >NUL 2>&1
+)
+
 REM Ensure inherited NTFS permissions and grant IIS Anonymous/AppPool read access (prevents IIS 401.3)
 icacls "%IIS_UPDATE%" /inheritance:e /T >NUL 2>&1
 icacls "%IIS_UPDATE%" /reset /T >NUL 2>&1
@@ -183,6 +221,9 @@ icacls "%IIS_UPDATE%" /grant "IIS_IUSRS:(OI)(CI)R" /grant "IUSR:(OI)(CI)R" /gran
 echo [SUCCESS] Moved NGCTelemetryAgent v$agentVersion to:
 echo   %IIS_UPDATE%\NGCTelemetryAgent.exe
 echo   %IIS_UPDATE%\agent-manifest.json
+if exist "%IIS_SCRIPTS%\PawnIO_setup.exe" (
+    echo   %IIS_SCRIPTS%\PawnIO_setup.exe
+)
 echo.
 pause
 "@
@@ -195,4 +236,7 @@ Write-Host "  1. $builtExe" -ForegroundColor White
 Write-Host "  2. $manifestDestination" -ForegroundColor White
 Write-Host "  3. $zipDestination" -ForegroundColor White
 Write-Host "  4. $deployBatPath" -ForegroundColor White
+if (Test-Path $pawnIoDestination) {
+    Write-Host "  5. $pawnIoDestination" -ForegroundColor White
+}
 Write-Host "`nCopy this folder to the server and run 'Deploy-ToServer.bat'." -ForegroundColor Yellow
