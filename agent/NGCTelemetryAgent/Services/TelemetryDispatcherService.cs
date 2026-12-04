@@ -1,5 +1,5 @@
 using System.Net.Http;
-using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using NGCTelemetryAgent.Models;
 
@@ -36,6 +36,8 @@ public class TelemetryDispatcherService
             ConnectTimeout = TimeSpan.FromSeconds(10)
         };
         _httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+        _httpClient.DefaultRequestHeaders.ExpectContinue = false;
+        _httpClient.DefaultRequestHeaders.Accept.ParseAdd("application/json");
     }
 
     private void Log(string message, string level = "INFO")
@@ -61,7 +63,9 @@ public class TelemetryDispatcherService
             var payload = _collector.Collect(_backupService.CurrentStatus);
             Log($"Dispatching telemetry packet to {_config.ServerUrl} (Plant: {payload.Plant}, Line: {payload.Line}-{payload.Tier1}, v{payload.Agent.Version})...");
 
-            var response = await _httpClient.PostAsJsonAsync(_config.ServerUrl, payload);
+            var jsonPayload = JsonSerializer.Serialize(payload);
+            using var content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
+            var response = await _httpClient.PostAsync(_config.ServerUrl, content);
 
             if (response.IsSuccessStatusCode)
             {
@@ -100,11 +104,12 @@ public class TelemetryDispatcherService
         }
         catch (Exception ex)
         {
+            var detail = ex.InnerException != null ? $" ({ex.InnerException.Message})" : "";
             LastPushError = ex switch
             {
-                TaskCanceledException or TimeoutException => $"Connection timeout reaching server {_config.ServerUrl}",
-                HttpRequestException => $"Unable to connect to dashboard server ({ex.Message})",
-                _ => ex.Message
+                TaskCanceledException or TimeoutException => $"Connection timeout reaching server {_config.ServerUrl}{detail}",
+                HttpRequestException => $"Unable to connect to dashboard server ({ex.Message}{detail})",
+                _ => $"{ex.Message}{detail}"
             };
             Log($"Failed to push telemetry: {LastPushError}", "ERROR");
             TelemetryPushed?.Invoke();
