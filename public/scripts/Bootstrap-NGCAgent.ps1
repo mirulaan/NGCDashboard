@@ -64,6 +64,30 @@ $downloadUrl = "http://$ServerIp/scripts/NGCTelemetryAgent.zip"
 $binaryFallbackUrl = "http://$ServerIp/scripts/NGCTelemetryAgent.exe"
 $targetExe = "$agentDir\NGCTelemetryAgent.exe"
 
+# 3b. STOP RUNNING AGENT BEFORE BINARY REPLACEMENT
+$runningAgent = Get-Process -Name "NGCTelemetryAgent" -ErrorAction SilentlyContinue
+if ($runningAgent) {
+    Write-BootstrapLog "Stopping running NGCTelemetryAgent before binary update..." "WARNING"
+    $runningAgent | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+}
+
+# 3c. OPTIONAL SILENT PAWNIO DRIVER INSTALL (IF PROVIDED ON SERVER OR LOCAL DIR)
+$pawnIoExe = "$agentDir\PawnIO_setup.exe"
+$pawnIoUrl = "http://$ServerIp/scripts/PawnIO_setup.exe"
+try {
+    if (-not (Test-Path $pawnIoExe)) {
+        Invoke-WebRequest -Uri $pawnIoUrl -OutFile $pawnIoExe -UseBasicParsing -TimeoutSec 10 -ErrorAction Stop
+    }
+    if ((Test-Path $pawnIoExe) -and (Get-Item $pawnIoExe).Length -gt 10000) {
+        Write-BootstrapLog "Installing PawnIO driver silently..."
+        Start-Process -FilePath $pawnIoExe -ArgumentList "-install", "-silent" -Wait -NoNewWindow -ErrorAction SilentlyContinue
+    }
+} catch {
+    # Optional: server may not host PawnIO_setup.exe if already installed
+    Remove-Item -Path $pawnIoExe -Force -ErrorAction SilentlyContinue
+}
+
 # 4. DOWNLOAD AGENT ARTIFACTS
 $zipPath = "$agentDir\agent_package.zip"
 $downloadSucceeded = $false
@@ -116,7 +140,7 @@ if (-not (Test-Path $configPath)) {
 Write-BootstrapLog "Configuring persistent Auto-Start scheduled task..."
 try {
     $taskName = "NGC_Telemetry_Agent"
-    $action = New-ScheduledTaskAction -Execute $targetExe
+    $action = New-ScheduledTaskAction -Execute $targetExe -Argument "--minimized"
     $trigger = New-ScheduledTaskTrigger -AtLogOn
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Days 365) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
     

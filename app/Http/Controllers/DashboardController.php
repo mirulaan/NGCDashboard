@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\TelemetryLog;
+use App\Services\AgentUpdateService;
 use App\Services\NodeReportExcelService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -85,11 +86,16 @@ class DashboardController extends Controller
                     'status' => $isOnline, 
                     'data'   => $nodeData, 
                     'ip_address' => $latestLog?->ip_address,
+                    'agent_version' => $latestLog?->agent_version,
                 ];
             }
         }
 
-        return view('fleet', compact('grid', 'plant', 'lines', 'sides', 'allPlants', 'plantInfo', 'plantSource', 'isAuto'));
+        $updateService = app(AgentUpdateService::class);
+        $agentManifest = $updateService->getManifest();
+        $plantPolicy = $updateService->resolveEffectivePolicy($plant);
+
+        return view('fleet', compact('grid', 'plant', 'lines', 'sides', 'allPlants', 'plantInfo', 'plantSource', 'isAuto', 'agentManifest', 'plantPolicy'));
     }
 
     // Updated webhook to sort into the correct line/side bucket
@@ -214,7 +220,12 @@ class DashboardController extends Controller
         
         Cache::forever('plant_matrix', $matrix);
 
-        return response()->json(['message' => "Node {$key} updated and logged successfully"], 200);
+        $updatePayload = app(AgentUpdateService::class)->resolveUpdatePayload($plant, $line, $side, $agentVersion);
+
+        return response()->json([
+            'message' => "Node {$key} updated and logged successfully",
+            'update' => $updatePayload,
+        ], 200);
     }
 
     // Displays the detailed node view
@@ -234,8 +245,13 @@ class DashboardController extends Controller
         // Lightweight 30-day chart payload (avoids hydrating thousands of Eloquent models in memory)
         $chartData = $this->buildNodeChartData($plant, $line, $side);
 
+        $updateService = app(AgentUpdateService::class);
+        $agentManifest = $updateService->getManifest();
+        $nodePolicy = $updateService->resolveEffectivePolicy($plant, $line, $side);
+        $agentVersion = $history->first()?->agent_version ?? ($data['Agent']['Version'] ?? null);
+
         // Make sure to pass $chartData to the view
-        return view('node', compact('data', 'plant', 'line', 'side', 'history', 'chartData'));
+        return view('node', compact('data', 'plant', 'line', 'side', 'history', 'chartData', 'agentManifest', 'nodePolicy', 'agentVersion'));
     }
 
     /**

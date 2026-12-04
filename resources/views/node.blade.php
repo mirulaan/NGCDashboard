@@ -170,9 +170,41 @@
                                 <span class="font-medium text-slate-500">DIMR Version</span>
                                 <span class="font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">{{ $data['Version']['DIMR'] ?? '-' }}</span>
                             </div>
-                            <div class="flex items-center justify-between">
+                            <div class="flex items-center justify-between border-b border-slate-50 pb-1">
                                 <span class="font-medium text-slate-500">IOC.bas</span>
                                 <span class="font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">{{ $data['Version']['IOC.bas'] ?? '-' }}</span>
+                            </div>
+                            <div class="flex items-center justify-between pt-0.5">
+                                <span class="font-medium text-slate-500">Telemetry Agent</span>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-mono font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
+                                        {{ $agentVersion ? 'v'.$agentVersion : '-' }}
+                                    </span>
+                                    @auth
+                                        <form method="POST" action="{{ route('agent.force-update') }}" class="m-0">
+                                            @csrf
+                                            <input type="hidden" name="scope" value="node">
+                                            <input type="hidden" name="plant" value="{{ $plant }}">
+                                            <input type="hidden" name="line" value="{{ $line }}">
+                                            <input type="hidden" name="side" value="{{ $side }}">
+                                            <button type="submit" class="text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-0.5 rounded transition-colors" title="Force update this node to v{{ $agentManifest['version'] ?? config('app.version') }}">
+                                                Force Update
+                                            </button>
+                                        </form>
+                                        @if($nodePolicy?->force_update ?? false)
+                                            <form method="POST" action="{{ route('agent.cancel-force-update') }}" class="m-0">
+                                                @csrf
+                                                <input type="hidden" name="scope" value="node">
+                                                <input type="hidden" name="plant" value="{{ $plant }}">
+                                                <input type="hidden" name="line" value="{{ $line }}">
+                                                <input type="hidden" name="side" value="{{ $side }}">
+                                                <button type="submit" class="text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 px-1.5 py-0.5 rounded transition-colors">
+                                                    Cancel
+                                                </button>
+                                            </form>
+                                        @endif
+                                    @endauth
+                                </div>
                             </div>
                         </div>
                     </div>

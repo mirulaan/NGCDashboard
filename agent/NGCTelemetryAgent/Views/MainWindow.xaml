@@ -1,0 +1,386 @@
+<Window x:Class="NGCTelemetryAgent.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NGC Telemetry Agent"
+        Width="1120" Height="740"
+        MinWidth="960" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource CanvasBg}"
+        FontFamily="Segoe UI">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. COMPACT HEADER BAR -->
+        <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,0,0,1" Padding="18,12">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="32" Height="32" CornerRadius="8" Background="{StaticResource IndigoPrimary}" Margin="0,0,12,0">
+                        <TextBlock Text="N" Foreground="White" FontWeight="Bold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="NGC Telemetry Agent" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
+                            <Border Background="{StaticResource IndigoSoftBg}" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding AgentVersionText}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{StaticResource IndigoPrimary}" />
+                            </Border>
+                            <Border Background="{StaticResource EmeraldSoftBg}" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="6" Height="6" Fill="{StaticResource EmeraldAccent}" Margin="0,0,5,0" />
+                                    <TextBlock Text="{Binding ServiceStatusText}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource EmeraldAccent}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding StationIdentity}" FontSize="11.5" FontFamily="Consolas" Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Push Telemetry Now" Command="{Binding PushNowCommand}" Style="{StaticResource PrimaryButtonStyle}" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 2. INLINE UPDATE NOTIFICATION BAR (Only visible when update available/installing) -->
+        <Border Grid.Row="1" Background="{StaticResource AmberSoftBg}" BorderBrush="#FDE68A" BorderThickness="0,0,0,1" Padding="18,8"
+                Visibility="{Binding IsUpdateBannerVisible, Converter={StaticResource BoolToVis}}">
+            <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Left" Text="{Binding UpdateBannerText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AmberAccent}" VerticalAlignment="Center" />
+                <Button DockPanel.Dock="Right" Content="Install Update" Command="{Binding InstallUpdateCommand}"
+                        Visibility="{Binding CanInstallUpdate, Converter={StaticResource BoolToVis}}"
+                        Style="{StaticResource PrimaryButtonStyle}" Padding="10,4" FontSize="11" />
+            </DockPanel>
+        </Border>
+
+        <!-- 3. 4 FOCUSED TABS -->
+        <TabControl x:Name="MainTabControl" Grid.Row="2" Margin="16,12,16,8" Background="Transparent" BorderThickness="0">
+            <TabControl.Resources>
+                <Style TargetType="TabItem">
+                    <Setter Property="FontSize" Value="12.5" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                    <Setter Property="Padding" Value="14,8" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="TabItem">
+                                <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2" Padding="{TemplateBinding Padding}" Margin="0,0,6,0" Cursor="Hand">
+                                    <ContentPresenter ContentSource="Header" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource IndigoPrimary}" />
+                                        <Setter Property="Foreground" Value="{StaticResource IndigoPrimary}" />
+                                    </Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </TabControl.Resources>
+
+            <!-- TAB 1: OVERVIEW & HARDWARE -->
+            <TabItem Header="Overview &amp; Hardware">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Metric Cards -->
+                    <UniformGrid Grid.Row="0" Columns="3" Margin="0,0,0,12">
+                        <!-- CPU Card -->
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,8,0">
+                            <StackPanel>
+                                <TextBlock Text="CPU PACKAGE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" />
+                                <TextBlock Text="{Binding CpuTempText}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" Margin="0,4,0,2" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding CpuLoadText}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding CpuThrottleText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource EmeraldAccent}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- GPU Card -->
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="4,0,4,0">
+                            <StackPanel>
+                                <TextBlock Text="GPU ACCELERATOR" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" />
+                                <TextBlock Text="{Binding GpuTempText}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" Margin="0,4,0,2" />
+                                <TextBlock Text="{Binding GpuPowerClockText}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" />
+                                <TextBlock Text="{Binding GpuVramText}" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Telemetry Dispatch Card -->
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="8,0,0,0">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top">
+                                    <TextBlock Text="TELEMETRY DISPATCH" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" />
+                                    <TextBlock Text="{Binding DispatchStatusText}" FontSize="18" FontWeight="Bold" Foreground="{StaticResource IndigoPrimary}" Margin="0,6,0,2" />
+                                    <TextBlock Text="{Binding DispatchTargetText}" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource TextMuted}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </UniformGrid>
+
+                    <!-- NVMe / Fixed SSD DataGrid -->
+                    <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="STORAGE &amp; NVME SMART TELEMETRY" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10" />
+                            <DataGrid ItemsSource="{Binding SsdItems}" AutoGenerateColumns="False" IsReadOnly="True"
+                                      HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                      HorizontalGridLinesBrush="#F1F5F9" BorderThickness="0" Background="White"
+                                      RowHeight="34" ColumnHeaderHeight="32" CanUserAddRows="False">
+                                <DataGrid.ColumnHeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader">
+                                        <Setter Property="Background" Value="{StaticResource CanvasBg}" />
+                                        <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+                                        <Setter Property="FontSize" Value="11" />
+                                        <Setter Property="FontWeight" Value="Bold" />
+                                        <Setter Property="Padding" Value="10,6" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource CardBorder}" />
+                                        <Setter Property="BorderThickness" Value="0,0,0,1" />
+                                    </Style>
+                                </DataGrid.ColumnHeaderStyle>
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Drive" Binding="{Binding DriveLetter}" Width="65" FontWeight="Bold" />
+                                    <DataGridTextColumn Header="Model" Binding="{Binding DiskModel}" Width="1.6*" />
+                                    <DataGridTextColumn Header="Wear" Binding="{Binding WearText}" Width="65" />
+                                    <DataGridTextColumn Header="Temp" Binding="{Binding TempText}" Width="65" />
+                                    <DataGridTextColumn Header="Free / Total" Binding="{Binding CapacityText}" Width="1.2*" />
+                                    <DataGridTextColumn Header="Spare" Binding="{Binding SpareText}" Width="65" />
+                                    <DataGridTextColumn Header="Crit Warn" Binding="{Binding CriticalWarningText}" Width="80" />
+                                    <DataGridTextColumn Header="Media Err" Binding="{Binding MediaErrorsText}" Width="80" />
+                                    <DataGridTextColumn Header="Unsafe Off" Binding="{Binding UnsafeShutdownsText}" Width="85" />
+                                    <DataGridTextColumn Header="Health" Binding="{Binding HealthStatus}" Width="80" FontWeight="Bold" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 2: VISION & VERSIONS -->
+            <TabItem Header="Vision &amp; Versions">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar -->
+                    <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="14,10" Margin="0,0,0,12">
+                        <DockPanel LastChildFill="False">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="ACTIVE SKU MODE:" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <Border Background="{StaticResource IndigoSoftBg}" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="8" Padding="10,3">
+                                    <TextBlock Text="{Binding SkuModeBadgeText}" FontSize="12" FontWeight="Bold" Foreground="{StaticResource IndigoPrimary}" />
+                                </Border>
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding VisionLastAuditText}" FontFamily="Consolas" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <Button Content="Refresh Audit" Command="{Binding RefreshAuditCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Two-Column Tables -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- AI Models Table -->
+                        <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="ACCUSYS HAIVIS — AI DEFECT MODELS" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10" />
+                                <DataGrid ItemsSource="{Binding VisionModels}" AutoGenerateColumns="False" IsReadOnly="True"
+                                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#F1F5F9"
+                                          BorderThickness="0" Background="White" RowHeight="32" CanUserAddRows="False">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Stage" Binding="{Binding Key}" Width="140" FontWeight="SemiBold" />
+                                        <DataGridTextColumn Header="Configured Weights" Binding="{Binding Value}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Inspection Binary Versions -->
+                        <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="INSPECTION PLATFORM BINARIES" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10" />
+                                <DataGrid ItemsSource="{Binding SoftwareVersions}" AutoGenerateColumns="False" IsReadOnly="True"
+                                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#F1F5F9"
+                                          BorderThickness="0" Background="White" RowHeight="32" CanUserAddRows="False">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Component" Binding="{Binding Key}" Width="120" FontWeight="SemiBold" />
+                                        <DataGridTextColumn Header="Version / Date" Binding="{Binding Value}" Width="*" />
+                                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="90" FontWeight="Bold" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 3: BACKUP, SETTINGS & UPDATES -->
+            <TabItem x:Name="SettingsTabItem" Header="Backup, Settings &amp; Updates">
+                <ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.15*" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="0.85*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Configuration Form -->
+                        <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                            <StackPanel>
+                                <TextBlock Text="AGENT &amp; SFTP CONFIGURATION" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,12" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="160" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="34" />
+                                        <RowDefinition Height="34" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Server Endpoint URL" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                    <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding CfgServerUrl, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormInputStyle}" Margin="0,3" />
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Push Interval (sec)" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding CfgPushInterval, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormInputStyle}" Margin="0,3" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Daily Backup Time" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CfgBackupSchedule, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormInputStyle}" Margin="0,3" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="SFTP Host" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                    <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding CfgSftpHost, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormInputStyle}" Margin="0,3" />
+
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="SFTP Port" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                    <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding CfgSftpPort, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormInputStyle}" Margin="0,3" />
+
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Text="SFTP Username" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding CfgSftpUser, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormInputStyle}" Margin="0,3" />
+
+                                    <TextBlock Grid.Row="6" Grid.Column="0" Text="SFTP Password" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                    <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding CfgSftpPass, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FormInputStyle}" Margin="0,3" />
+
+                                    <CheckBox Grid.Row="7" Grid.Column="1" Content="Auto-start at Windows logon (Task Scheduler)" IsChecked="{Binding CfgAutoStart}" VerticalAlignment="Center" FontSize="12" />
+                                    <CheckBox Grid.Row="8" Grid.Column="1" Content="Start minimized in system tray" IsChecked="{Binding CfgStartMinimized}" VerticalAlignment="Center" FontSize="12" />
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Content="Save Settings" Command="{Binding SaveSettingsCommand}" Style="{StaticResource PrimaryButtonStyle}" />
+                                    <TextBlock Text="{Binding SettingsSavedMessage}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource EmeraldAccent}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Right: Daily Backup Card + Software Update Card -->
+                        <StackPanel Grid.Column="2">
+                            <!-- Daily Backup Card -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <TextBlock DockPanel.Dock="Left" Text="DAILY PLANT BACKUP" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" />
+                                        <Border DockPanel.Dock="Right" Background="{StaticResource SubtleBg}" CornerRadius="6" Padding="8,2">
+                                            <TextBlock Text="{Binding BackupStatusBadge}" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" />
+                                        </Border>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding BackupScheduleDisplay, StringFormat='Scheduled Time: {0}'}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                                    <TextBlock Text="{Binding BackupLastRunText}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,12" />
+                                    <Button Content="Run Backup Now" Command="{Binding RunBackupNowCommand}" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Software Update Card -->
+                            <Border Style="{StaticResource CardBorderStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="AIR-GAPPED SOFTWARE UPDATE" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10" />
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="24" />
+                                            <RowDefinition Height="24" />
+                                            <RowDefinition Height="24" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Installed:" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding InstalledVersionText}" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Server Latest:" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ServerLatestVersionText}" FontFamily="Consolas" FontWeight="Bold" FontSize="12" Foreground="{StaticResource IndigoPrimary}" />
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Policy Status:" FontSize="12" Foreground="{StaticResource TextSecondary}" />
+                                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding UpdatePolicyStatusText}" FontSize="12" Foreground="{StaticResource TextPrimary}" />
+                                    </Grid>
+
+                                    <ProgressBar Height="8" Minimum="0" Maximum="100" Value="{Binding UpdateProgressValue}" Margin="0,0,0,10"
+                                                 Visibility="{Binding IsUpdateProgressVisible, Converter={StaticResource BoolToVis}}" />
+
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Check for Updates" Command="{Binding CheckUpdatesCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" />
+                                        <Button Content="Install Update" Command="{Binding InstallUpdateCommand}" Style="{StaticResource PrimaryButtonStyle}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- TAB 4: LOGS -->
+            <TabItem Header="Logs">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,10,0,0">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" LastChildFill="False">
+                            <TextBlock DockPanel.Dock="Left" Text="BOUNDED AGENT LOGS (LAST 500 ENTRIES)" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Copy Logs" Command="{Binding CopyLogsCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" />
+                                <Button Content="Clear" Command="{Binding ClearLogsCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBox Text="{Binding LogsText, Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                 FontFamily="Consolas" FontSize="11.5" Background="#0F172A" Foreground="#E2E8F0"
+                                 BorderThickness="0" Padding="10" />
+                    </DockPanel>
+                </Border>
+            </TabItem>
+        </TabControl>
+
+        <!-- 4. COMPACT FOOTER -->
+        <Border Grid.Row="3" Background="White" BorderBrush="{StaticResource CardBorder}" BorderThickness="0,1,0,0" Padding="18,8">
+            <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Left" Text="{Binding FooterPushStatus}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding FooterSensorHealth}" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="0,0,16,0" />
+                    <TextBlock Text="{Binding FooterUptime}" FontFamily="Consolas" FontSize="11.5" Foreground="{StaticResource TextMuted}" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

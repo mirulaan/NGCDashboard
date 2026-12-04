@@ -1,8 +1,11 @@
 using System.Diagnostics;
+using System.IO;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Xml;
+using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using NGCTelemetryAgent.Models;
 
@@ -11,11 +14,13 @@ namespace NGCTelemetryAgent.Services;
 public class TelemetryCollectorService
 {
     private readonly AgentConfig _config;
+    private readonly HardwareSensorService _sensors;
     private readonly Stopwatch _uptime = Stopwatch.StartNew();
 
-    public TelemetryCollectorService(AgentConfig config)
+    public TelemetryCollectorService(AgentConfig config, HardwareSensorService sensors)
     {
         _config = config;
+        _sensors = sensors;
     }
 
     public TelemetryPayload Collect(BackupStatus? currentBackupStatus = null)
@@ -24,37 +29,26 @@ public class TelemetryCollectorService
         {
             Agent = new AgentInfo
             {
-                Version = "1.0.2",
+                Version = AgentInfo.CurrentAssemblyVersion,
                 UptimeSeconds = (long)_uptime.Elapsed.TotalSeconds,
                 PushIntervalSeconds = _config.PushIntervalSeconds
             },
             BackupStatus = currentBackupStatus
         };
 
-        // 1. Identity XML (PC_Info.xml)
         ExtractIdentity(payload);
-
-        // 2. Local Network IP (172.16.x.x)
         payload.IpAddress = DetectLocal172Ip();
-
-        // 3. Vision Model Config
         ExtractVisionConfig(payload);
-
-        // 3. Software File Versions
         ExtractFileVersions(payload);
-
-        // 4. Drive & Storage Health
         ExtractStorageHealth(payload);
-
-        // 5. PC Thermals & GPU
         ExtractThermals(payload);
 
         return payload;
     }
 
-    private void ExtractIdentity(TelemetryPayload payload)
+    private static void ExtractIdentity(TelemetryPayload payload)
     {
-        var xmlPath = @"C:\Hardware\PC_Info.xml";
+        const string xmlPath = @"C:\Hardware\PC_Info.xml";
         if (File.Exists(xmlPath))
         {
             try
@@ -83,14 +77,13 @@ public class TelemetryCollectorService
             catch { }
         }
 
-        // Fallbacks if missing
         if (string.IsNullOrEmpty(payload.Plant)) payload.Plant = "9";
         if (string.IsNullOrEmpty(payload.Line)) payload.Line = "93";
         if (string.IsNullOrEmpty(payload.Tier1)) payload.Tier1 = "L";
         if (string.IsNullOrEmpty(payload.Tier2)) payload.Tier2 = "1";
     }
 
-    private void ExtractVisionConfig(TelemetryPayload payload)
+    private static void ExtractVisionConfig(TelemetryPayload payload)
     {
         var config = payload.ConfigModel;
         config["SkuMode"] = "0";
@@ -98,8 +91,15 @@ public class TelemetryCollectorService
         config["NoGlove"] = "not set";
         config["Pre"] = "not set";
         config["GSS Defect"] = "not set";
+        config["Post Black"] = "not set";
+        config["NoGlove Black"] = "not set";
+        config["Pre Black"] = "not set";
+        config["GSS Black"] = "not set";
+        config["GSS Machine"] = "not set";
 
-        var jsonPath = @"C:\Accusys\HAIVIs\appsettings.json";
+        const string jsonPath = @"C:\Accusys\HAIVIs\appsettings.json";
+        bool jsonParsed = false;
+
         if (File.Exists(jsonPath))
         {
             try
@@ -108,77 +108,173 @@ public class TelemetryCollectorService
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
 
-                if (root.TryGetProperty("SkuMode", out var sku))
-                    config["SkuMode"] = sku.ToString();
-
-                if (root.TryGetProperty("Models", out var models))
+                // Production structure: skuType.skuMode, skuType.color.*, skuType.black.*
+                if (root.TryGetProperty("skuType", out var skuType))
                 {
-                    foreach (var prop in models.EnumerateObject())
+                    config["SkuMode"] = FormatEmpty(GetJsonString(skuType, "skuMode"));
+                    if (config["SkuMode"] == "not set") config["SkuMode"] = "0";
+
+                    if (skuType.TryGetProperty("color", out var color))
                     {
-                        config[prop.Name] = prop.Value.GetString() ?? "not set";
+                        config["Post"] = FormatEmpty(GetNestedString(color, "POST_TOP_1", "objectDetectionDL", "dlModel"));
+                        config["NoGlove"] = FormatEmpty(GetNestedString(color, "POST_TOP_1", "resizeRotatedBlob", "noGloveDlModel"));
+                        config["Pre"] = FormatEmpty(GetNestedString(color, "PRE_TOP", "objectDetectionDL", "dlModel"));
+                        config["GSS Defect"] = FormatEmpty(GetNestedString(color, "GSS_TOP", "defectDL", "dlModel"));
+                        config["GSS Machine"] = FormatEmpty(GetNestedString(color, "GSS_TOP", "machineModel", "dlModel"));
                     }
+
+                    if (skuType.TryGetProperty("black", out var black))
+                    {
+                        config["Post Black"] = FormatEmpty(GetNestedString(black, "POST_TOP_1", "objectDetectionDL", "dlModel"));
+                        config["NoGlove Black"] = FormatEmpty(GetNestedString(black, "POST_TOP_1", "resizeRotatedBlob", "noGloveDlModel"));
+                        config["Pre Black"] = FormatEmpty(GetNestedString(black, "PRE_TOP", "objectDetectionDL", "dlModel"));
+                        config["GSS Black"] = FormatEmpty(GetNestedString(black, "GSS_TOP", "defectDL", "dlModel"));
+                    }
+
+                    jsonParsed = true;
                 }
+                else
+                {
+                    // Legacy flat JSON fallback
+                    if (root.TryGetProperty("SkuMode", out var skuEl))
+                        config["SkuMode"] = skuEl.ToString();
+
+                    if (root.TryGetProperty("Models", out var modelsEl) && modelsEl.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var prop in modelsEl.EnumerateObject())
+                        {
+                            config[prop.Name] = FormatEmpty(prop.Value.GetString());
+                        }
+                    }
+                    jsonParsed = true;
+                }
+            }
+            catch { }
+        }
+
+        // Fallback to C:\Accusys\vmaimodel.txt (matching Push-Telemetry.ps1)
+        const string txtPath = @"C:\Accusys\vmaimodel.txt";
+        if (!jsonParsed && File.Exists(txtPath))
+        {
+            try
+            {
+                var lines = File.ReadAllLines(txtPath);
+                string At(int idx) => idx < lines.Length ? FormatEmpty(lines[idx]) : "not set";
+                config["SkuMode"] = "0";
+                config["Post"] = At(1);
+                config["NoGlove"] = At(2);
+                config["Pre"] = At(3);
+                config["GSS Defect"] = At(4);
+                config["Post Black"] = At(5);
+                config["NoGlove Black"] = At(6);
+                config["Pre Black"] = At(7);
+                config["GSS Black"] = At(8);
+                config["GSS Machine"] = At(10);
             }
             catch { }
         }
     }
 
-    private void ExtractFileVersions(TelemetryPayload payload)
+    private static string FormatEmpty(string? val) =>
+        string.IsNullOrWhiteSpace(val) ? "not set" : val.Trim();
+
+    private static string? GetJsonString(JsonElement el, string prop)
+    {
+        if (el.ValueKind == JsonValueKind.Object && el.TryGetProperty(prop, out var child))
+        {
+            return child.ValueKind == JsonValueKind.String ? child.GetString() : child.ToString();
+        }
+        return null;
+    }
+
+    private static string? GetNestedString(JsonElement root, params string[] path)
+    {
+        var current = root;
+        for (int i = 0; i < path.Length - 1; i++)
+        {
+            if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty(path[i], out current))
+                return null;
+        }
+        return GetJsonString(current, path[^1]);
+    }
+
+    private static void ExtractFileVersions(TelemetryPayload payload)
     {
         var v = payload.Version;
 
-        // .solw file
+        // 1. .solw file (Push-Telemetry.ps1 path first: C:\Accusys\Accusys_MiddleWare, fallback C:\Program1)
         try
         {
-            if (Directory.Exists(@"C:\Program1"))
+            string? solwDir = Directory.Exists(@"C:\Accusys\Accusys_MiddleWare")
+                ? @"C:\Accusys\Accusys_MiddleWare"
+                : (Directory.Exists(@"C:\Program1") ? @"C:\Program1" : null);
+
+            if (solwDir != null)
             {
-                var solwFiles = Directory.GetFiles(@"C:\Program1", "*.solw");
-                v["solw"] = solwFiles.Length > 0 ? Path.GetFileName(solwFiles[0]) : "None";
+                var solwFiles = Directory.GetFiles(solwDir, "*.solw");
+                if (solwFiles.Length == 1)
+                    v["solw"] = Path.GetFileName(solwFiles[0]);
+                else if (solwFiles.Length > 1)
+                    v["solw"] = $"{Path.GetFileName(solwFiles[0])} > {solwFiles.Length - 1}";
+                else
+                    v["solw"] = "Not Found";
             }
             else
             {
-                v["solw"] = "None";
+                v["solw"] = "Not Found";
             }
         }
-        catch { v["solw"] = "None"; }
+        catch { v["solw"] = "Unknown"; }
 
-        // Accusys_MiddleWare.exe
-        var mwPath = @"C:\Accusys\MiddleWare\Accusys_MiddleWare.exe";
-        if (File.Exists(mwPath))
+        // 2. Accusys_MiddleWare.exe (production path first, fallback C:\Accusys\MiddleWare / C:\Program1)
+        string[] mwCandidates =
+        [
+            @"C:\Accusys\Accusys_MiddleWare\Accusys_MiddleWare.exe",
+            @"C:\Accusys\MiddleWare\Accusys_MiddleWare.exe",
+            @"C:\Program1\Accusys_MiddleWare.exe"
+        ];
+        var mwPath = mwCandidates.FirstOrDefault(File.Exists);
+        if (mwPath != null)
         {
-            try
-            {
-                var fvi = FileVersionInfo.GetVersionInfo(mwPath);
-                v["MiddleWare"] = fvi.FileVersion ?? "Unknown";
-            }
+            try { v["MiddleWare"] = FileVersionInfo.GetVersionInfo(mwPath).FileVersion ?? "Unknown"; }
             catch { v["MiddleWare"] = "Unknown"; }
         }
-        else { v["MiddleWare"] = "N/A"; }
+        else { v["MiddleWare"] = "-"; }
 
-        // DIMR_Engine.exe
-        var dimrPath = @"C:\Program1\DIMR_Engine.exe";
-        if (File.Exists(dimrPath))
+        // 3. DIMR_Engine.exe (dd/MM/yyyy matching Push-Telemetry.ps1)
+        string[] dimrCandidates =
+        [
+            @"C:\Accusys\DIMR_Engine\DIMR_Engine.exe",
+            @"C:\Program1\DIMR_Engine.exe"
+        ];
+        var dimrPath = dimrCandidates.FirstOrDefault(File.Exists);
+        if (dimrPath != null)
         {
-            try { v["DIMR"] = File.GetLastWriteTime(dimrPath).ToString("MM/dd/yyyy"); }
+            try { v["DIMR"] = File.GetLastWriteTime(dimrPath).ToString("dd/MM/yyyy"); }
             catch { v["DIMR"] = "Unknown"; }
         }
-        else { v["DIMR"] = "N/A"; }
+        else { v["DIMR"] = "-"; }
 
-        // IOC.bas
-        var iocPath = @"C:\Program1\IOC.bas";
-        if (File.Exists(iocPath))
+        // 4. IOC.bas (C:\Hardware\IOC.bas first, fallback C:\Program1\IOC.bas)
+        string[] iocCandidates =
+        [
+            @"C:\Hardware\IOC.bas",
+            @"C:\Program1\IOC.bas"
+        ];
+        var iocPath = iocCandidates.FirstOrDefault(File.Exists);
+        if (iocPath != null)
         {
-            try { v["IOC.bas"] = File.GetLastWriteTime(iocPath).ToString("MM/dd/yyyy"); }
+            try { v["IOC.bas"] = File.GetLastWriteTime(iocPath).ToString("dd/MM/yyyy"); }
             catch { v["IOC.bas"] = "Unknown"; }
         }
-        else { v["IOC.bas"] = "N/A"; }
+        else { v["IOC.bas"] = "-"; }
     }
 
     private void ExtractStorageHealth(TelemetryPayload payload)
     {
         var drives = DriveInfo.GetDrives();
-        var smartctlPath = FindSmartctl();
-        var smartCache = new Dictionary<int, NvmeSmartInfo?>();
+        var smartCache = new Dictionary<int, NvmeSmartSnapshot>();
+        var modelCache = new Dictionary<int, string>();
         int fallbackDiskNum = 0;
 
         foreach (var d in drives.Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
@@ -188,238 +284,87 @@ public class TelemetryCollectorService
                 var driveLetter = d.Name.TrimEnd('\\');
                 var diskNum = GetPhysicalDiskNumber(driveLetter) ?? fallbackDiskNum;
 
-                NvmeSmartInfo? smart = null;
-                if (!string.IsNullOrEmpty(smartctlPath))
+                if (!smartCache.TryGetValue(diskNum, out var smart))
                 {
-                    if (!smartCache.TryGetValue(diskNum, out smart))
-                    {
-                        smart = QuerySmartctl(smartctlPath, diskNum);
-                        smartCache[diskNum] = smart;
-                    }
+                    smart = _sensors.ReadNvmeSmart(diskNum);
+                    smartCache[diskNum] = smart;
+                }
+
+                if (!modelCache.TryGetValue(diskNum, out var diskModel))
+                {
+                    diskModel = GetFriendlyDiskModel(diskNum, d.VolumeLabel);
+                    modelCache[diskNum] = diskModel;
                 }
 
                 var totalGb = Math.Round(d.TotalSize / (1024.0 * 1024.0 * 1024.0), 2);
                 var freeGb = Math.Round(d.AvailableFreeSpace / (1024.0 * 1024.0 * 1024.0), 2);
-                var pctUsed = smart?.PercentageUsed ?? 0;
-                var hasCriticalAlert = (smart?.CriticalWarning ?? 0) > 0 || (smart?.MediaErrors ?? 0) > 0;
 
-                var status = new SsdStatus
+                payload.SsdStatus.Add(new SsdStatus
                 {
-                    DiskModel = !string.IsNullOrWhiteSpace(smart?.DiskModel)
-                        ? smart.DiskModel!
-                        : (string.IsNullOrWhiteSpace(d.VolumeLabel) ? $"Disk {diskNum}" : $"Disk {diskNum} ({d.VolumeLabel})"),
+                    DiskModel = diskModel,
                     PhysicalDiskNumber = diskNum,
                     DriveLetter = driveLetter,
                     TotalSpaceGB = totalGb,
                     RemainingSpaceGB = freeGb,
-                    PercentageUsed = pctUsed,
-                    TemperatureCelsius = smart?.TemperatureCelsius ?? 0,
-                    CriticalWarning = smart?.CriticalWarning,
-                    MediaErrors = smart?.MediaErrors,
-                    ErrorLogEntries = smart?.ErrorLogEntries,
-                    UnsafeShutdowns = smart?.UnsafeShutdowns,
-                    WarningTempTime = smart?.WarningTempTime,
-                    CriticalTempTime = smart?.CriticalTempTime,
-                    AvailableSpare = smart?.AvailableSpare,
-                    AvailableSparePercent = smart?.AvailableSpare ?? 100,
+                    PercentageUsed = smart.PercentageUsed,
+                    TemperatureCelsius = smart.TemperatureCelsius,
+                    CriticalWarning = smart.CriticalWarning,
+                    MediaErrors = smart.MediaErrors,
+                    ErrorLogEntries = smart.ErrorLogEntries,
+                    UnsafeShutdowns = smart.UnsafeShutdowns,
+                    WarningTempTime = smart.WarningTempTime,
+                    CriticalTempTime = smart.CriticalTempTime,
+                    AvailableSpare = smart.AvailableSparePercent,
+                    AvailableSparePercent = smart.AvailableSparePercent,
                     ReallocatedSectors = 0,
                     PendingSectors = 0,
-                    UncorrectableErrors = (int)Math.Min(int.MaxValue, smart?.MediaErrors ?? 0),
-                    HealthStatus = hasCriticalAlert ? "FAILED" : "PASSED"
-                };
+                    UncorrectableErrors = (int)Math.Min(int.MaxValue, smart.MediaErrors ?? 0),
+                    HealthStatus = smart.HealthStatus
+                });
 
-                payload.SsdStatus.Add(status);
                 fallbackDiskNum++;
             }
             catch { }
         }
     }
 
-    private sealed class NvmeSmartInfo
+    private void ExtractThermals(TelemetryPayload payload)
     {
-        public string? DiskModel { get; set; }
-        public int? TemperatureCelsius { get; set; }
-        public int? PercentageUsed { get; set; }
-        public int? CriticalWarning { get; set; }
-        public long? MediaErrors { get; set; }
-        public long? ErrorLogEntries { get; set; }
-        public long? UnsafeShutdowns { get; set; }
-        public long? WarningTempTime { get; set; }
-        public long? CriticalTempTime { get; set; }
-        public int? AvailableSpare { get; set; }
+        var snap = _sensors.ReadCpuGpuVitals();
+        var thermals = payload.PcThermal;
+
+        thermals["CPU Temp"] = snap.CpuTemp;
+        thermals["CPU Thermal Throttle"] = snap.CpuThermalThrottle;
+        thermals["CPU Load Percent"] = snap.CpuLoadPercent;
+        thermals["GPU Temp"] = snap.GpuTemp;
+        thermals["GPU Power"] = snap.GpuPower;
+        thermals["GPU Clock"] = snap.GpuClock;
+        thermals["GPU VRAM Used MB"] = snap.GpuVramUsedMb;
+        thermals["GPU VRAM Total MB"] = snap.GpuVramTotalMb;
     }
 
-    private static NvmeSmartInfo? QuerySmartctl(string smartctlPath, int diskNumber)
+    private static string GetFriendlyDiskModel(int diskNum, string? volumeLabel)
     {
-        var device = $"/dev/pd{diskNumber}";
-
         try
         {
-            var jsonOut = RunProcessCapture(smartctlPath, $"-a -j {device}", 5000);
-            if (!string.IsNullOrWhiteSpace(jsonOut))
+            using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\disk\Enum");
+            var val = key?.GetValue(diskNum.ToString())?.ToString();
+            if (!string.IsNullOrWhiteSpace(val))
             {
-                try
+                // Format is typically SCSI\Disk&Ven_...\...
+                var parts = val.Split('\\');
+                if (parts.Length >= 2)
                 {
-                    using var doc = JsonDocument.Parse(jsonOut);
-                    var root = doc.RootElement;
-                    var info = new NvmeSmartInfo();
-
-                    if (root.TryGetProperty("model_name", out var modelEl) && modelEl.ValueKind == JsonValueKind.String)
-                        info.DiskModel = modelEl.GetString();
-
-                    if (root.TryGetProperty("temperature", out var tempObj) &&
-                        tempObj.TryGetProperty("current", out var currTemp) &&
-                        currTemp.TryGetInt32(out var tVal))
-                    {
-                        info.TemperatureCelsius = tVal;
-                    }
-
-                    if (root.TryGetProperty("nvme_smart_health_information_log", out var nvme))
-                    {
-                        if (info.TemperatureCelsius == null && TryGetInt(nvme, "temperature", out var nvmeTemp))
-                            info.TemperatureCelsius = nvmeTemp;
-                        if (TryGetInt(nvme, "percentage_used", out var pct))
-                            info.PercentageUsed = pct;
-                        if (TryGetInt(nvme, "critical_warning", out var cw))
-                            info.CriticalWarning = cw;
-                        if (TryGetLong(nvme, "media_errors", out var me))
-                            info.MediaErrors = me;
-                        if (TryGetLong(nvme, "num_err_log_entries", out var errLogs))
-                            info.ErrorLogEntries = errLogs;
-                        if (TryGetLong(nvme, "unsafe_shutdowns", out var us))
-                            info.UnsafeShutdowns = us;
-                        if (TryGetLong(nvme, "warning_temp_time", out var wtt))
-                            info.WarningTempTime = wtt;
-                        if (TryGetLong(nvme, "critical_temp_time", out var ctt))
-                            info.CriticalTempTime = ctt;
-                        if (TryGetInt(nvme, "available_spare", out var spare))
-                            info.AvailableSpare = spare;
-                    }
-
-                    return info;
+                    var venProd = parts[1].Replace("Disk&Ven_", "").Replace("&Prod_", " ").Replace("_", " ").Trim();
+                    if (!string.IsNullOrWhiteSpace(venProd))
+                        return venProd;
                 }
-                catch { }
-            }
-
-            // Text fallback for older smartmontools without -j JSON output
-            var textOut = RunProcessCapture(smartctlPath, $"-a {device}", 5000);
-            if (!string.IsNullOrWhiteSpace(textOut))
-            {
-                var info = new NvmeSmartInfo();
-                var mModel = Regex.Match(textOut, @"Model Number:\s*(.+)");
-                if (mModel.Success) info.DiskModel = mModel.Groups[1].Value.Trim();
-
-                var mCw = Regex.Match(textOut, @"Critical Warning:\s*0x([0-9a-fA-F]+)");
-                if (mCw.Success) info.CriticalWarning = Convert.ToInt32(mCw.Groups[1].Value, 16);
-
-                var mTemp = Regex.Match(textOut, @"Temperature:\s*(\d+)\s*Celsius");
-                if (mTemp.Success && int.TryParse(mTemp.Groups[1].Value, out var t)) info.TemperatureCelsius = t;
-
-                var mSpare = Regex.Match(textOut, @"Available Spare:\s*(\d+)%");
-                if (mSpare.Success && int.TryParse(mSpare.Groups[1].Value, out var sp)) info.AvailableSpare = sp;
-
-                var mPct = Regex.Match(textOut, @"Percentage Used:\s*(\d+)%");
-                if (mPct.Success && int.TryParse(mPct.Groups[1].Value, out var p)) info.PercentageUsed = p;
-
-                var mUnsafe = Regex.Match(textOut, @"Unsafe Shutdowns:\s*([\d,]+)");
-                if (mUnsafe.Success && long.TryParse(mUnsafe.Groups[1].Value.Replace(",", ""), out var u)) info.UnsafeShutdowns = u;
-
-                var mMedia = Regex.Match(textOut, @"Media and Data Integrity Errors:\s*([\d,]+)");
-                if (mMedia.Success && long.TryParse(mMedia.Groups[1].Value.Replace(",", ""), out var me)) info.MediaErrors = me;
-
-                var mErrLog = Regex.Match(textOut, @"Error Information Log Entries:\s*([\d,]+)");
-                if (mErrLog.Success && long.TryParse(mErrLog.Groups[1].Value.Replace(",", ""), out var el)) info.ErrorLogEntries = el;
-
-                var mWarnT = Regex.Match(textOut, @"Warning\s+Comp\.\s+Temperature\s+Time:\s*([\d,]+)");
-                if (mWarnT.Success && long.TryParse(mWarnT.Groups[1].Value.Replace(",", ""), out var wt)) info.WarningTempTime = wt;
-
-                var mCritT = Regex.Match(textOut, @"Critical\s+Comp\.\s+Temperature\s+Time:\s*([\d,]+)");
-                if (mCritT.Success && long.TryParse(mCritT.Groups[1].Value.Replace(",", ""), out var ct)) info.CriticalTempTime = ct;
-
-                return info;
             }
         }
         catch { }
 
-        return null;
+        return string.IsNullOrWhiteSpace(volumeLabel) ? $"PhysicalDrive {diskNum}" : $"Disk {diskNum} ({volumeLabel})";
     }
-
-    private static bool TryGetInt(JsonElement obj, string prop, out int value)
-    {
-        if (obj.TryGetProperty(prop, out var el) && el.TryGetInt32(out value))
-            return true;
-        value = 0;
-        return false;
-    }
-
-    private static bool TryGetLong(JsonElement obj, string prop, out long value)
-    {
-        if (obj.TryGetProperty(prop, out var el) && el.TryGetInt64(out value))
-            return true;
-        value = 0;
-        return false;
-    }
-
-    private static string? RunProcessCapture(string fileName, string arguments, int timeoutMs)
-    {
-        var psi = new ProcessStartInfo(fileName, arguments)
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-
-        using var proc = Process.Start(psi);
-        if (proc == null) return null;
-        var output = proc.StandardOutput.ReadToEnd();
-        proc.WaitForExit(timeoutMs);
-        return output;
-    }
-
-    private static string? FindSmartctl()
-    {
-        string[] candidates = [
-            @"C:\Program Files\smartmontools\bin\smartctl.exe",
-            @"C:\Program Files (x86)\smartmontools\bin\smartctl.exe"
-        ];
-
-        foreach (var path in candidates)
-        {
-            if (File.Exists(path)) return path;
-        }
-
-        return null;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct STORAGE_DEVICE_NUMBER
-    {
-        public uint DeviceType;
-        public uint DeviceNumber;
-        public uint PartitionNumber;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    private static extern SafeFileHandle CreateFile(
-        string lpFileName,
-        uint dwDesiredAccess,
-        uint dwShareMode,
-        IntPtr lpSecurityAttributes,
-        uint dwCreationDisposition,
-        uint dwFlagsAndAttributes,
-        IntPtr hTemplateFile);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool DeviceIoControl(
-        SafeFileHandle hDevice,
-        uint dwIoControlCode,
-        IntPtr lpInBuffer,
-        uint nInBufferSize,
-        ref STORAGE_DEVICE_NUMBER lpOutBuffer,
-        uint nOutBufferSize,
-        out uint lpBytesReturned,
-        IntPtr lpOverlapped);
 
     private static int? GetPhysicalDiskNumber(string driveLetter)
     {
@@ -444,104 +389,65 @@ public class TelemetryCollectorService
         return null;
     }
 
-    private void ExtractThermals(TelemetryPayload payload)
-    {
-        var thermals = payload.PcThermal;
-        thermals["CPU Temp"] = "48";
-        thermals["CPU Thermal Throttle"] = "No";
-        thermals["CPU Load Percent"] = "12";
-        thermals["GPU Temp"] = "N/A";
-        thermals["GPU Power"] = "N/A";
-        thermals["GPU Clock"] = "N/A";
-        thermals["GPU VRAM Used MB"] = "0";
-        thermals["GPU VRAM Total MB"] = "0";
-
-        // Query nvidia-smi if available
-        var nvidiaSmiPath = FindNvidiaSmi();
-        if (!string.IsNullOrEmpty(nvidiaSmiPath))
-        {
-            try
-            {
-                var psi = new ProcessStartInfo(nvidiaSmiPath, "--query-gpu=temperature.gpu,power.draw,clocks.current.graphics,memory.used,memory.total --format=csv,noheader,nounits")
-                {
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true
-                };
-
-                using var proc = Process.Start(psi);
-                var output = proc?.StandardOutput.ReadToEnd()?.Trim();
-                proc?.WaitForExit(3000);
-
-                if (!string.IsNullOrEmpty(output))
-                {
-                    var parts = output.Split(',');
-                    if (parts.Length >= 3)
-                    {
-                        thermals["GPU Temp"] = parts[0].Trim();
-                        thermals["GPU Power"] = parts[1].Trim();
-                        thermals["GPU Clock"] = parts[2].Trim();
-                    }
-                    if (parts.Length >= 5)
-                    {
-                        thermals["GPU VRAM Used MB"] = parts[3].Trim();
-                        thermals["GPU VRAM Total MB"] = parts[4].Trim();
-                    }
-                }
-            }
-            catch { }
-        }
-    }
-
-    private static string? FindNvidiaSmi()
-    {
-        string[] candidates = [
-            @"C:\Windows\System32\nvidia-smi.exe",
-            @"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"
-        ];
-
-        foreach (var path in candidates)
-        {
-            if (File.Exists(path)) return path;
-        }
-
-        return null;
-    }
-
     private static string DetectLocal172Ip()
     {
         try
         {
-            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                var ipProps = ni.GetIPProperties();
-                foreach (var addr in ipProps.UnicastAddresses)
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
                 {
-                    if (addr.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork)
                     {
-                        var ip = addr.Address.ToString();
-                        if (ip.StartsWith("172.16.") && !ip.EndsWith(".255")) return ip;
+                        var ip = ua.Address.ToString();
+                        if (ip.StartsWith("172.16.") && !ip.EndsWith(".255"))
+                            return ip;
                     }
                 }
             }
 
-            // Fallback for dev / test subnets
-            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                var ipProps = ni.GetIPProperties();
-                foreach (var addr in ipProps.UnicastAddresses)
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
                 {
-                    if (addr.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
-                    {
-                        var ip = addr.Address.ToString();
-                        if (ip.StartsWith("192.168.") && !ip.EndsWith(".255")) return ip;
-                    }
+                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork)
+                        return ua.Address.ToString();
                 }
             }
         }
         catch { }
+
         return "";
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern SafeFileHandle CreateFile(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(
+        SafeFileHandle hDevice,
+        uint dwIoControlCode,
+        IntPtr lpInBuffer,
+        uint nInBufferSize,
+        ref STORAGE_DEVICE_NUMBER lpOutBuffer,
+        uint nOutBufferSize,
+        out uint lpBytesReturned,
+        IntPtr lpOverlapped);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct STORAGE_DEVICE_NUMBER
+    {
+        public uint DeviceType;
+        public uint DeviceNumber;
+        public uint PartitionNumber;
     }
 }

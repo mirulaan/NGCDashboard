@@ -5,11 +5,13 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <LangVersion>13</LangVersion>
     <Nullable>enable</Nullable>
-    <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
-    <NoWarn>$(NoWarn);WFO1000</NoWarn>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>NGCTelemetryAgent</RootNamespace>
     <AssemblyName>NGCTelemetryAgent</AssemblyName>
+    <Version>1.0.2</Version>
 
     <!-- Standalone Zero-Dependency Single-File Packaging -->
     <PublishSingleFile>true</PublishSingleFile>
@@ -18,5 +20,9 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+  </ItemGroup>
 
 </Project>

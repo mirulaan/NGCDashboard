@@ -84,7 +84,26 @@
 
                 <!-- Auth UI -->
                 @auth
-                    <div class="flex items-center gap-3 bg-white p-2 px-3 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex items-center gap-2 bg-white p-1.5 px-3 rounded-xl shadow-sm border border-slate-200">
+                        <form method="POST" action="{{ route('agent.force-update') }}" class="m-0">
+                            @csrf
+                            <input type="hidden" name="scope" value="plant">
+                            <input type="hidden" name="plant" value="{{ $plant }}">
+                            <button type="submit" class="text-[10px] bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-2.5 py-1 rounded-lg transition-colors" title="Force update all edge agents in Plant {{ $plant }} to v{{ $agentManifest['version'] ?? config('app.version') }}">
+                                Force Update Plant {{ $plant }}
+                            </button>
+                        </form>
+                        @if($plantPolicy?->force_update ?? false)
+                            <form method="POST" action="{{ route('agent.cancel-force-update') }}" class="m-0">
+                                @csrf
+                                <input type="hidden" name="scope" value="plant">
+                                <input type="hidden" name="plant" value="{{ $plant }}">
+                                <button type="submit" class="text-[10px] bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 font-bold px-2 py-1 rounded-lg transition-colors">
+                                    Cancel Force
+                                </button>
+                            </form>
+                        @endif
+                        <a href="{{ route('settings') }}" class="text-[10px] bg-slate-100 text-slate-700 hover:bg-slate-200 font-bold px-2 py-1 rounded-lg transition-colors">Settings</a>
                         <span class="text-xs font-extrabold text-slate-700 uppercase">{{ auth()->user()->name }}</span>
                         <form method="POST" action="{{ route('logout') }}" class="m-0">
                             @csrf
@@ -113,6 +132,9 @@
                                 <span class="text-lg font-extrabold text-slate-800 leading-none">Side {{ $node['side'] }}</span>
                                 @if(!empty($node['ip_address']))
                                     <span class="text-[9px] font-mono font-medium text-slate-500 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded leading-none" title="Edge PC IP: {{ $node['ip_address'] }}">{{ $node['ip_address'] }}</span>
+                                @endif
+                                @if(!empty($node['agent_version']))
+                                    <span class="text-[9px] font-mono font-bold text-indigo-600 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded leading-none" title="Agent Version">v{{ $node['agent_version'] }}</span>
                                 @endif
                                 <!-- Backup Indicator Icon (Hidden by Default) -->
                                 <svg id="backup-indicator-{{ $node['line'] }}-{{ $node['side'] }}" class="backup-indicator hidden w-4 h-4 cursor-help transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">

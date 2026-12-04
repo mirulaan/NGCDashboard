@@ -142,7 +142,7 @@ $robocopyArgs = @(
     $Destination,
     "/E",
     "/XF", ".env", "*.sqlite", "*.sqlite-wal", "*.sqlite-shm",
-    "/XD", "storage", ".git", "node_modules", "NGCDashboard_Data",
+    "/XD", "storage", ".git", "node_modules", "NGCDashboard_Data", "public\scripts\agent_build", "agent\NGCTelemetryAgent\bin", "agent\NGCTelemetryAgent\obj",
     "/R:2",
     "/W:1",
     "/NP"
@@ -157,19 +157,65 @@ if ($rcExit -ge 8) {
     Write-Host "    Code synchronization successful (Robocopy status code: $rcExit)." -ForegroundColor Green
 }
 
-# Step 5b: Build NGC Telemetry Agent Package locally on server if build tools are available
-$agentScript = Join-Path $Destination "agent\Build-AgentPackage.ps1"
-if (Test-Path $agentScript) {
-    if (Get-Command dotnet -ErrorAction SilentlyContinue) {
-        Write-Host "`n>>> [5b/7] Attempting NGC Telemetry Agent package build on server..." -ForegroundColor Yellow
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $agentScript -OutputDir (Join-Path $Destination "public\scripts")
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "    [Notice] Server-side build skipped (air-gapped environment). Pre-built public/scripts/ package will be used." -ForegroundColor Gray
-            $global:LASTEXITCODE = 0
-        }
-    } else {
-        Write-Host "`n>>> [5b/7] .NET SDK not detected on server. Using existing public/scripts/ package." -ForegroundColor Gray
+# Step 5b: Sync & verify pre-built NGC Telemetry Agent manifest (built on separate build PC)
+$scriptsDest = Join-Path $Destination "public\scripts"
+$updateDir = Join-Path $scriptsDest "update"
+$standaloneExe = Join-Path $scriptsDest "NGCTelemetryAgent.exe"
+$updateExe = Join-Path $updateDir "NGCTelemetryAgent.exe"
+$manifestPath = Join-Path $updateDir "agent-manifest.json"
+
+# If operator placed NGCTelemetryAgent.exe in public\scripts\ only, mirror it to public\scripts\update\
+if ((Test-Path $standaloneExe) -and (-not (Test-Path $updateExe) -or ((Get-Item $standaloneExe).LastWriteTimeUtc -gt (Get-Item $updateExe).LastWriteTimeUtc))) {
+    if (-not (Test-Path $updateDir)) {
+        New-Item -ItemType Directory -Path $updateDir -Force | Out-Null
     }
+    Copy-Item -Path $standaloneExe -Destination $updateExe -Force
+}
+
+if (Test-Path $updateExe) {
+    $exeItem = Get-Item $updateExe
+    $exeHash = (Get-FileHash -Path $updateExe -Algorithm SHA256).Hash.ToLowerInvariant()
+
+    $needsManifest = $true
+    if (Test-Path $manifestPath) {
+        try {
+            $existingManifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+            if ($existingManifest.sha256 -eq $exeHash -and -not [string]::IsNullOrWhiteSpace($existingManifest.version)) {
+                $needsManifest = $false
+            }
+        } catch { }
+    }
+
+    if ($needsManifest) {
+        Write-Host "`n>>> [5b/7] Updating agent-manifest.json from NGCTelemetryAgent.exe metadata..." -ForegroundColor Yellow
+        $vi = $exeItem.VersionInfo
+        $rawVer = if (-not [string]::IsNullOrWhiteSpace($vi.ProductVersion)) {
+            ($vi.ProductVersion -split '\+')[0].Trim()
+        } elseif (-not [string]::IsNullOrWhiteSpace($vi.FileVersion)) {
+            $vi.FileVersion.Trim()
+        } else {
+            $appVersion
+        }
+
+        $manifestObj = [ordered]@{
+            version      = $rawVer
+            sha256       = $exeHash
+            size_bytes   = [long]$exeItem.Length
+            built_at     = $exeItem.LastWriteTimeUtc.ToString("o")
+            download_url = "/scripts/update/NGCTelemetryAgent.exe"
+        }
+        $manifestObj | ConvertTo-Json -Depth 3 | Set-Content -Path $manifestPath -Encoding UTF8
+        Write-Host "    Generated $manifestPath (v$rawVer, SHA-256: $exeHash)" -ForegroundColor Green
+    } else {
+        Write-Host "`n>>> [5b/7] Verified agent-manifest.json matches NGCTelemetryAgent.exe." -ForegroundColor Green
+    }
+} else {
+    Write-Host "`n>>> [5b/7] No NGCTelemetryAgent.exe found in public/scripts/ (skipping manifest generation)." -ForegroundColor Gray
+}
+
+# Ensure IIS read permissions on public/scripts/update if present
+if (Test-Path $updateDir) {
+    icacls $updateDir /grant "IIS_IUSRS:(OI)(CI)R" /grant "IUSR:(OI)(CI)R" /grant "IIS AppPool\${AppPoolName}:(OI)(CI)R" /T | Out-Null
 }
 
 # Step 6: Database Migrations and Cache Optimization
@@ -215,3 +261,9 @@ try {
 Write-Host "`n==========================================================" -ForegroundColor Green
 Write-Host "   Deployment completed successfully with ZERO data loss!  " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green
+if (Test-Path $manifestPath) {
+    try {
+        $m = Get-Content $manifestPath -Raw | ConvertFrom-Json
+        Write-Host "Edge Agent Update Package: v$($m.version) (SHA-256: $($m.sha256))" -ForegroundColor Cyan
+    } catch { }
+}

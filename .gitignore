@@ -21,6 +21,7 @@
 /public/scripts/NGCTelemetryAgent.exe
 /public/scripts/NGCTelemetryAgent.zip
 /public/scripts/agent_build/
+/public/scripts/update/
 /storage/*.key
 /storage/pail
 /vendor

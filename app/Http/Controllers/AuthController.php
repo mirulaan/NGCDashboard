@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AgentUpdatePolicy;
+use App\Services\AgentUpdateService;
+use App\Services\PlantService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth; // 1. Added missing Auth import
 use Illuminate\Support\Facades\Hash;
@@ -51,7 +54,17 @@ class AuthController extends Controller
     // Show the Settings page
     public function showSettings()
     {
-        return view('settings');
+        $updateService = app(AgentUpdateService::class);
+        $agentManifest = $updateService->getManifest();
+        $globalPolicy = AgentUpdatePolicy::where('scope', 'global')
+            ->whereNull('plant')->whereNull('line')->whereNull('side')->first();
+        $plantPolicies = AgentUpdatePolicy::where('scope', 'plant')
+            ->where('force_update', true)
+            ->get()
+            ->keyBy('plant');
+        $allPlants = PlantService::PLANTS;
+
+        return view('settings', compact('agentManifest', 'globalPolicy', 'plantPolicies', 'allPlants'));
     }
 
     // Handle the password change request

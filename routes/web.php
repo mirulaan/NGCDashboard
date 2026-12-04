@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AgentUpdateController;
 use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
@@ -25,6 +26,10 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/settings', [AuthController::class, 'showSettings'])->name('settings');
     Route::post('/settings/password', [AuthController::class, 'updatePassword'])->name('settings.password');
+
+    // Agent Fleet & Node Force Update Controls
+    Route::post('/agent/force-update', [AgentUpdateController::class, 'forceUpdate'])->name('agent.force-update');
+    Route::post('/agent/cancel-force-update', [AgentUpdateController::class, 'cancelForceUpdate'])->name('agent.cancel-force-update');
 });
 
 Route::get('/api/sftp/backups/{plant}', [\App\Http\Controllers\DashboardController::class, 'getPlantBackups']);

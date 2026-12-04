@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.IO.Compression;
 using System.Xml;
 using NGCTelemetryAgent.Models;
@@ -13,6 +14,7 @@ public class DailyBackupService
     private bool _isBackingUp;
 
     public BackupStatus CurrentStatus { get; private set; } = new();
+    public bool IsRunning => _isBackingUp;
 
     public DailyBackupService(AgentConfig config, Action<string>? logger = null)
     {

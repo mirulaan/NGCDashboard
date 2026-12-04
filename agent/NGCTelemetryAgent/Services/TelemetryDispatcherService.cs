@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
 using NGCTelemetryAgent.Models;
@@ -15,6 +16,9 @@ public class TelemetryDispatcherService
 
     public DateTime? LastSuccessfulPush { get; private set; }
     public string? LastPushError { get; private set; }
+
+    public event Action<UpdateInfo>? UpdatePolicyReceived;
+    public event Action? TelemetryPushed;
 
     public TelemetryDispatcherService(
         AgentConfig config,
@@ -50,7 +54,7 @@ public class TelemetryDispatcherService
         try
         {
             var payload = _collector.Collect(_backupService.CurrentStatus);
-            Log($"Dispatching telemetry packet to {_config.ServerUrl} (Plant: {payload.Plant}, Line: {payload.Line}-{payload.Tier1})...");
+            Log($"Dispatching telemetry packet to {_config.ServerUrl} (Plant: {payload.Plant}, Line: {payload.Line}-{payload.Tier1}, v{payload.Agent.Version})...");
 
             var response = await _httpClient.PostAsJsonAsync(_config.ServerUrl, payload);
 
@@ -59,30 +63,46 @@ public class TelemetryDispatcherService
                 LastSuccessfulPush = DateTime.Now;
                 LastPushError = null;
                 Log($"Server accepted telemetry (HTTP {(int)response.StatusCode}).", "SUCCESS");
+
+                try
+                {
+                    var body = await response.Content.ReadAsStringAsync();
+                    if (!string.IsNullOrWhiteSpace(body))
+                    {
+                        using var doc = JsonDocument.Parse(body);
+                        if (doc.RootElement.TryGetProperty("update", out var updateEl))
+                        {
+                            var updateInfo = JsonSerializer.Deserialize<UpdateInfo>(updateEl.GetRawText());
+                            if (updateInfo != null)
+                            {
+                                UpdatePolicyReceived?.Invoke(updateInfo);
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                TelemetryPushed?.Invoke();
                 return true;
             }
             else
             {
                 LastPushError = $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}";
                 Log($"Server rejected payload: {LastPushError}", "WARNING");
+                TelemetryPushed?.Invoke();
                 return false;
             }
         }
         catch (Exception ex)
         {
-            if (ex is TaskCanceledException || ex is TimeoutException)
+            LastPushError = ex switch
             {
-                LastPushError = $"Connection timeout reaching server {_config.ServerUrl}";
-            }
-            else if (ex is HttpRequestException)
-            {
-                LastPushError = $"Unable to connect to dashboard server ({ex.Message})";
-            }
-            else
-            {
-                LastPushError = ex.Message;
-            }
+                TaskCanceledException or TimeoutException => $"Connection timeout reaching server {_config.ServerUrl}",
+                HttpRequestException => $"Unable to connect to dashboard server ({ex.Message})",
+                _ => ex.Message
+            };
             Log($"Failed to push telemetry: {LastPushError}", "ERROR");
+            TelemetryPushed?.Invoke();
             return false;
         }
     }
@@ -90,8 +110,6 @@ public class TelemetryDispatcherService
     private async Task DispatchLoopAsync(CancellationToken token)
     {
         Log("Telemetry dispatch loop started.");
-
-        // Initial push upon startup
         await PushNowAsync();
 
         while (!token.IsCancellationRequested)

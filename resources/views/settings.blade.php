@@ -7,9 +7,10 @@
     <link rel="stylesheet" href="{{ asset('css/fonts.css') }}">
     <script src="{{ asset('js/tailwindcss.js') }}"></script>
 </head>
-<body class="bg-[#F8FAFC] text-slate-800 flex items-center justify-center min-h-screen relative">
+<body class="bg-[#F8FAFC] text-slate-800 flex items-center justify-center min-h-screen relative p-4 md:p-8">
 
-    <div class="bg-white p-8 rounded-3xl shadow-lg border border-slate-100 w-full max-w-md">
+    <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <div class="bg-white p-8 rounded-3xl shadow-lg border border-slate-100 w-full">
         
         <!-- Top Navigation Actions -->
         <div class="mb-6 flex justify-between items-center">
@@ -66,6 +67,96 @@
                 Update Password
             </button>
         </form>
+        </div>
+
+        <!-- Edge Agent Fleet Updates Card -->
+        <div class="bg-white p-8 rounded-3xl shadow-lg border border-slate-100 w-full">
+            <div class="mb-6">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-xl font-extrabold text-slate-900 tracking-tight">Edge Agent <span class="text-indigo-500">Updates</span></h2>
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        Latest: v{{ $agentManifest['version'] ?? config('app.version') }}
+                    </span>
+                </div>
+                <p class="text-slate-500 text-xs mt-1">
+                    Air-gapped self-update distribution for <code class="font-mono text-slate-700">NGCTelemetryAgent.exe</code>.
+                </p>
+            </div>
+
+            <!-- Global Fleet Force Update -->
+            <div class="p-4 rounded-2xl border {{ ($globalPolicy?->force_update ?? false) ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-slate-50/70' }} mb-5">
+                <div class="flex items-center justify-between mb-2">
+                    <div>
+                        <span class="text-xs font-extrabold text-slate-800 uppercase tracking-wider">Global Fleet (All Plants)</span>
+                        @if($globalPolicy?->force_update ?? false)
+                            <p class="text-[11px] font-semibold text-amber-700 mt-0.5">
+                                Active force-update policy (v{{ $globalPolicy->target_version }}, Nonce: <span class="font-mono">{{ $globalPolicy->force_nonce }}</span>)
+                            </p>
+                        @else
+                            <p class="text-[11px] text-slate-500 mt-0.5">No global force-update active.</p>
+                        @endif
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 mt-3">
+                    <form method="POST" action="{{ route('agent.force-update') }}" class="flex-1">
+                        @csrf
+                        <input type="hidden" name="scope" value="global">
+                        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 px-3 rounded-xl transition-colors shadow-sm">
+                            Force Update All Plants
+                        </button>
+                    </form>
+                    @if($globalPolicy?->force_update ?? false)
+                        <form method="POST" action="{{ route('agent.cancel-force-update') }}">
+                            @csrf
+                            <input type="hidden" name="scope" value="global">
+                            <button type="submit" class="bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold py-2.5 px-3 rounded-xl transition-colors">
+                                Cancel
+                            </button>
+                        </form>
+                    @endif
+                </div>
+            </div>
+
+            <!-- Per-Plant Force Update -->
+            <div>
+                <span class="block text-xs font-bold text-slate-700 mb-2">Per-Plant Force Update</span>
+                <div class="space-y-2">
+                    @foreach($allPlants as $pId => $pInfo)
+                        @php $pPolicy = $plantPolicies->get((string)$pId); @endphp
+                        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border {{ $pPolicy ? 'border-amber-200 bg-amber-50/50' : 'border-slate-100 bg-slate-50' }}">
+                            <div>
+                                <span class="text-xs font-bold text-slate-800">{{ $pInfo['name'] }}</span>
+                                @if($pPolicy)
+                                    <span class="ml-1.5 text-[10px] font-mono font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
+                                        FORCED ({{ $pPolicy->force_nonce }})
+                                    </span>
+                                @endif
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <form method="POST" action="{{ route('agent.force-update') }}">
+                                    @csrf
+                                    <input type="hidden" name="scope" value="plant">
+                                    <input type="hidden" name="plant" value="{{ $pId }}">
+                                    <button type="submit" class="bg-slate-900 hover:bg-indigo-600 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition-colors">
+                                        Force Update
+                                    </button>
+                                </form>
+                                @if($pPolicy)
+                                    <form method="POST" action="{{ route('agent.cancel-force-update') }}">
+                                        @csrf
+                                        <input type="hidden" name="scope" value="plant">
+                                        <input type="hidden" name="plant" value="{{ $pId }}">
+                                        <button type="submit" class="bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold px-2 py-1.5 rounded-lg transition-colors">
+                                            Cancel
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
     </div>
 
 </body>

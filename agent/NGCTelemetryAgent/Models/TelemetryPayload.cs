@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Serialization;
 
 namespace NGCTelemetryAgent.Models;
@@ -40,8 +41,25 @@ public class TelemetryPayload
 
 public class AgentInfo
 {
+    public static string CurrentAssemblyVersion
+    {
+        get
+        {
+            var infoVer = Assembly.GetExecutingAssembly()
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                .InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(infoVer))
+            {
+                var plusIdx = infoVer.IndexOf('+');
+                return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
+            }
+            var v = Assembly.GetExecutingAssembly().GetName().Version;
+            return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.2";
+        }
+    }
+
     [JsonPropertyName("Version")]
-    public string Version { get; set; } = "1.0.2";
+    public string Version { get; set; } = CurrentAssemblyVersion;
 
     [JsonPropertyName("UptimeSeconds")]
     public long UptimeSeconds { get; set; }

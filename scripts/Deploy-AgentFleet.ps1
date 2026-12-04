@@ -403,14 +403,8 @@ function Deploy-ToNode {
             New-Item -ItemType Directory -Path $remoteHardwarePath -Force | Out-Null
         }
 
-        # Copy bootstrap script
+        # Copy bootstrap script (Bootstrap-NGCAgent.ps1 stops the running agent and pulls the latest binary via HTTP)
         Copy-Item -Path $bootstrapScript -Destination "$remoteHardwarePath\Bootstrap-NGCAgent.ps1" -Force -ErrorAction Stop
-        
-        # Copy binary if available locally
-        $localBinary = Join-Path $AgentSourceDir "NGCTelemetryAgent.exe"
-        if (Test-Path $localBinary) {
-            Copy-Item -Path $localBinary -Destination "$remoteHardwarePath\NGCTelemetryAgent.exe" -Force -ErrorAction SilentlyContinue
-        }
         $result.Copied = "Yes"
 
         # Remote Execution via WMI / WinRM
