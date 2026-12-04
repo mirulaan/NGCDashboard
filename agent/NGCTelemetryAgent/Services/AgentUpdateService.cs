@@ -15,7 +15,11 @@ public class AgentUpdateService
     private readonly AgentConfig _config;
     private readonly DailyBackupService _backupService;
     private readonly Action<string>? _logger;
-    private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromMinutes(3) };
+    private readonly HttpClient _httpClient = new(new SocketsHttpHandler
+    {
+        UseProxy = false,
+        ConnectTimeout = TimeSpan.FromSeconds(10)
+    }) { Timeout = TimeSpan.FromMinutes(3) };
     private readonly string _updatesDir;
     private readonly string _statePath;
     private readonly SemaphoreSlim _updateLock = new(1, 1);

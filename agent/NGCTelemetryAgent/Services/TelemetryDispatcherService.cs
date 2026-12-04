@@ -30,7 +30,12 @@ public class TelemetryDispatcherService
         _collector = collector;
         _backupService = backupService;
         _logger = logger;
-        _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectTimeout = TimeSpan.FromSeconds(10)
+        };
+        _httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
     }
 
     private void Log(string message, string level = "INFO")
