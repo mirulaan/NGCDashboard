@@ -33,8 +33,7 @@ jobs:
         with:
           name: NGCTelemetryAgent-Windows-x64
           path: |
-            public/scripts/NGCTelemetryAgent.zip
-            public/scripts/NGCTelemetryAgent.exe
-            public/scripts/update/NGCTelemetryAgent.exe
-            public/scripts/update/agent-manifest.json
-            public/scripts/update/Copy-ToServer.bat
+            agent/dist/NGCTelemetryAgent.exe
+            agent/dist/NGCTelemetryAgent.zip
+            agent/dist/agent-manifest.json
+            agent/dist/Deploy-ToServer.bat
