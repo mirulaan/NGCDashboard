@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 class AgentUpdateService
 {
     public const MANIFEST_RELATIVE_PATH = 'scripts/update/agent-manifest.json';
+    public const ROLLOUT_RELATIVE_PATH = 'scripts/agent-rollout.json';
     public const DOWNLOAD_URL = '/scripts/update/NGCTelemetryAgent.exe';
 
     /**
@@ -166,5 +167,85 @@ class AgentUpdateService
         $query->update([
             'force_update' => false,
         ]);
+    }
+
+    /**
+     * Read the legacy Auto-Update-Runner rollout gate from public/scripts/agent-rollout.json.
+     *
+     * @return array<string, mixed>
+     */
+    public function getRolloutConfig(): array
+    {
+        $path = public_path(self::ROLLOUT_RELATIVE_PATH);
+        $defaults = [
+            'enabled' => false,
+            'mode' => 'allowlist',
+            'plants' => [],
+            'lines' => [],
+            'nodes' => [],
+            'ips' => [],
+            'updated_by' => null,
+            'updated_at' => null,
+        ];
+
+        if (!is_file($path)) {
+            return $defaults;
+        }
+
+        $raw = @file_get_contents($path);
+        $decoded = $raw ? json_decode($raw, true) : null;
+        if (!is_array($decoded)) {
+            return $defaults;
+        }
+
+        return [
+            'enabled' => (bool) ($decoded['enabled'] ?? false),
+            'mode' => in_array(($decoded['mode'] ?? ''), ['allowlist', 'all'], true) ? $decoded['mode'] : 'allowlist',
+            'plants' => array_values(array_map('strval', (array) ($decoded['plants'] ?? []))),
+            'lines' => array_values(array_map('strval', (array) ($decoded['lines'] ?? []))),
+            'nodes' => array_values(array_map('strval', (array) ($decoded['nodes'] ?? []))),
+            'ips' => array_values(array_map('strval', (array) ($decoded['ips'] ?? []))),
+            'updated_by' => $decoded['updated_by'] ?? null,
+            'updated_at' => $decoded['updated_at'] ?? null,
+        ];
+    }
+
+    /**
+     * Save the legacy Auto-Update-Runner rollout gate to public/scripts/agent-rollout.json.
+     *
+     * @param  array<int, string>  $plants
+     * @param  array<int, string>  $lines
+     * @param  array<int, string>  $nodes
+     * @param  array<int, string>  $ips
+     * @return array<string, mixed>
+     */
+    public function saveRolloutConfig(
+        bool $enabled,
+        string $mode,
+        array $plants,
+        array $lines,
+        array $nodes,
+        array $ips,
+        ?string $updatedBy = null
+    ): array {
+        $payload = [
+            'enabled' => $enabled,
+            'mode' => $mode === 'all' ? 'all' : 'allowlist',
+            'plants' => array_values(array_unique(array_filter(array_map('trim', $plants), fn ($v) => $v !== ''))),
+            'lines' => array_values(array_unique(array_filter(array_map('trim', $lines), fn ($v) => $v !== ''))),
+            'nodes' => array_values(array_unique(array_filter(array_map('trim', $nodes), fn ($v) => $v !== ''))),
+            'ips' => array_values(array_unique(array_filter(array_map('trim', $ips), fn ($v) => $v !== ''))),
+            'updated_by' => $updatedBy,
+            'updated_at' => now()->toIso8601String(),
+        ];
+
+        $path = public_path(self::ROLLOUT_RELATIVE_PATH);
+        $dir = dirname($path);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        file_put_contents($path, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL);
+
+        return $payload;
     }
 }

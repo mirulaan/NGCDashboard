@@ -156,6 +156,59 @@
                     @endforeach
                 </div>
             </div>
+
+            <!-- Legacy Line Rollout (Auto-Update-Runner Pull Migration) -->
+            <div class="mt-6 pt-5 border-t border-slate-100">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <div>
+                        <span class="block text-xs font-extrabold text-slate-800 uppercase tracking-wider">Legacy Line Migration (Auto-Update-Runner)</span>
+                        <p class="text-[11px] text-slate-500">Controls <code class="font-mono">agent-rollout.json</code> to auto-migrate lines still running <code class="font-mono">Push-Telemetry.ps1</code>.</p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ ($rolloutConfig['enabled'] ?? false) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200' }}">
+                        {{ ($rolloutConfig['enabled'] ?? false) ? 'ACTIVE' : 'PAUSED' }}
+                    </span>
+                </div>
+
+                <form method="POST" action="{{ route('agent.rollout') }}" class="space-y-3 mt-3 p-4 rounded-2xl border border-slate-200 bg-slate-50/70">
+                    @csrf
+                    <div class="flex items-center justify-between gap-3">
+                        <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                            <input type="checkbox" name="enabled" value="1" {{ ($rolloutConfig['enabled'] ?? false) ? 'checked' : '' }} class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                            Enable Auto-Migration Signal
+                        </label>
+                        <select name="mode" class="text-xs font-bold text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 outline-none focus:border-indigo-500">
+                            <option value="allowlist" {{ ($rolloutConfig['mode'] ?? 'allowlist') === 'allowlist' ? 'selected' : '' }}>Allowlist (Selected Lines/Plants)</option>
+                            <option value="all" {{ ($rolloutConfig['mode'] ?? '') === 'all' ? 'selected' : '' }}>All Lines (Full Fleet)</option>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Plants (comma-separated)</label>
+                            <input type="text" name="plants" value="{{ implode(', ', $rolloutConfig['plants'] ?? []) }}" placeholder="e.g. 9" class="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono outline-none focus:border-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Lines (comma-separated)</label>
+                            <input type="text" name="lines" value="{{ implode(', ', $rolloutConfig['lines'] ?? []) }}" placeholder="e.g. 93, 94" class="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono outline-none focus:border-indigo-500">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Nodes (Plant-Line-Side)</label>
+                            <input type="text" name="nodes" value="{{ implode(', ', $rolloutConfig['nodes'] ?? []) }}" placeholder="e.g. 9-93-L" class="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono outline-none focus:border-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">IPs (optional)</label>
+                            <input type="text" name="ips" value="{{ implode(', ', $rolloutConfig['ips'] ?? []) }}" placeholder="e.g. 172.16.199.8" class="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono outline-none focus:border-indigo-500">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2 px-3 rounded-xl transition-colors shadow-sm">
+                        Save Rollout Signal
+                    </button>
+                </form>
+            </div>
         </div>
     </div>
 

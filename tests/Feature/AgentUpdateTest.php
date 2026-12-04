@@ -109,3 +109,42 @@ test('authenticated admin can trigger and cancel force update', function () {
 
     expect(AgentUpdatePolicy::where('scope', 'plant')->where('plant', '9')->first()->force_update)->toBeFalse();
 });
+
+test('authenticated admin can view settings and update legacy rollout signal', function () {
+    $user = User::factory()->create();
+    $rolloutPath = public_path('scripts/agent-rollout.json');
+    $backup = is_file($rolloutPath) ? file_get_contents($rolloutPath) : null;
+
+    try {
+        $this->post('/agent/rollout', ['mode' => 'all'])
+            ->assertRedirect('/login');
+
+        $this->actingAs($user)
+            ->get('/settings')
+            ->assertStatus(200)
+            ->assertSee('Legacy Line Migration');
+
+        $this->actingAs($user)
+            ->postJson('/agent/rollout', [
+                'enabled' => '1',
+                'mode' => 'allowlist',
+                'plants' => '9',
+                'lines' => '93, 94',
+                'nodes' => '9-93-L',
+                'ips' => '172.16.199.8',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('rollout.enabled', true)
+            ->assertJsonPath('rollout.mode', 'allowlist')
+            ->assertJsonPath('rollout.plants', ['9'])
+            ->assertJsonPath('rollout.lines', ['93', '94'])
+            ->assertJsonPath('rollout.nodes', ['9-93-L'])
+            ->assertJsonPath('rollout.ips', ['172.16.199.8']);
+    } finally {
+        if ($backup !== null) {
+            file_put_contents($rolloutPath, $backup);
+        } else {
+            @unlink($rolloutPath);
+        }
+    }
+});

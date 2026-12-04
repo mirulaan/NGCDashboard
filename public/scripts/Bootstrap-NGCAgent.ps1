@@ -153,6 +153,11 @@ if (-not $downloadSucceeded) {
 }
 
 # 5. INITIALIZE DEFAULT CONFIG.JSON IF ABSENT
+if (-not $downloadSucceeded -or -not (Test-Path $targetExe)) {
+    Write-BootstrapLog "Aborting bootstrap: NGCTelemetryAgent.exe download failed. Legacy tasks preserved." "ERROR"
+    Exit 1
+}
+
 $configPath = "$agentDir\config.json"
 if (-not (Test-Path $configPath)) {
     Write-BootstrapLog "Generating initial config.json..."
@@ -171,38 +176,64 @@ if (-not (Test-Path $configPath)) {
     Write-BootstrapLog "Default configuration saved." "SUCCESS"
 }
 
-# 6. REGISTER AUTO-START (TASK SCHEDULER: NGC_Telemetry_Agent)
+# 6. REGISTER AUTO-START (TASK SCHEDULER: NGC_Telemetry_Agent as Interactive Admin)
 Write-BootstrapLog "Configuring persistent Auto-Start scheduled task..."
+$taskName = "NGC_Telemetry_Agent"
+$currentIdentity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$interactiveUser = $currentIdentity
+if ($interactiveUser -eq "NT AUTHORITY\SYSTEM") {
+    try {
+        $loggedOn = (Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName
+        if (-not [string]::IsNullOrWhiteSpace($loggedOn)) {
+            $interactiveUser = $loggedOn
+        }
+    } catch { }
+}
+
 try {
-    $taskName = "NGC_Telemetry_Agent"
     $action = New-ScheduledTaskAction -Execute $targetExe -Argument "--minimized"
     $trigger = New-ScheduledTaskTrigger -AtLogOn
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Days 365) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-    
-    # Register under SYSTEM or Interactive User
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User "NT AUTHORITY\SYSTEM" -RunLevel Highest -Force | Out-Null
-    Write-BootstrapLog "Scheduled task '$taskName' registered successfully." "SUCCESS"
+
+    if ($interactiveUser -and $interactiveUser -ne "NT AUTHORITY\SYSTEM") {
+        $principal = New-ScheduledTaskPrincipal -UserId $interactiveUser -LogonType Interactive -RunLevel Highest
+    } else {
+        $principal = New-ScheduledTaskPrincipal -GroupId "BUILTIN\Users" -LogonType Interactive -RunLevel Highest
+    }
+
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+    Write-BootstrapLog "Scheduled task '$taskName' registered successfully for '$interactiveUser'." "SUCCESS"
 } catch {
     Write-BootstrapLog "Failed to register scheduled task: $($_.Exception.Message)" "WARNING"
 }
 
-# 7. LAUNCH AGENT INSTANCE
+# 7. LAUNCH AGENT INSTANCE (Prefer interactive session via Start-ScheduledTask if SYSTEM)
 Write-BootstrapLog "Launching NGCTelemetryAgent.exe..."
+$agentRunning = $false
 try {
-    Start-Process -FilePath $targetExe -ArgumentList "--minimized" -ErrorAction Stop
+    if ($currentIdentity -eq "NT AUTHORITY\SYSTEM") {
+        Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+    } else {
+        Start-Process -FilePath $targetExe -ArgumentList "--minimized" -ErrorAction Stop
+    }
     Start-Sleep -Seconds 3
-    
+
     $proc = Get-Process -Name "NGCTelemetryAgent" -ErrorAction SilentlyContinue
     if ($proc) {
+        $agentRunning = $true
         Write-BootstrapLog "NGCTelemetryAgent is actively running (PID: $($proc.Id))." "SUCCESS"
     } else {
-        Write-BootstrapLog "Agent process did not remain running. Check Event Viewer." "WARNING"
+        Write-BootstrapLog "Agent process did not remain running. Legacy tasks will NOT be retired." "ERROR"
     }
 } catch {
     Write-BootstrapLog "Failed to start agent: $($_.Exception.Message)" "ERROR"
 }
 
-# 8. RETIRE LEGACY SCHEDULED TASKS & PROCESSES
+if (-not $agentRunning) {
+    Exit 1
+}
+
+# 8. RETIRE LEGACY SCHEDULED TASKS & PROCESSES (Only after new agent is confirmed running)
 Write-BootstrapLog "Retiring legacy Task Scheduler jobs..."
 $legacyTasks = @("NGC_Telemetry_Push", "Daily_Plant_Backup")
 foreach ($task in $legacyTasks) {

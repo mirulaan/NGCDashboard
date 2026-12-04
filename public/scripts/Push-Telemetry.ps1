@@ -130,6 +130,45 @@ if (Test-Path $xmlPath) {
 }
 Write-Host "Done EXTRACT XML DATA (PC_Info.xml)" -ForegroundColor Cyan
 
+# 4b. SERVER-GATED ZERO-TOUCH MIGRATION TO NGCTelemetryAgent (via Admin Settings UI)
+try {
+    $rolloutUrl = "http://$ipAddress/scripts/agent-rollout.json"
+    $rolloutResp = Invoke-WebRequest -Uri $rolloutUrl -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop
+    $rollout = $rolloutResp.Content | ConvertFrom-Json
+    if ($rollout -and $rollout.enabled -eq $true) {
+        $sidePrefix = if (-not [string]::IsNullOrWhiteSpace($tier1)) { $tier1.Substring(0, 1).ToUpper() } else { "" }
+        $nodeKey = "$plant-$line-$sidePrefix"
+        $isMatch = $false
+
+        if ($rollout.mode -eq "all") {
+            $isMatch = $true
+        } elseif ($rollout.mode -eq "allowlist") {
+            $plantOk = (-not $rollout.plants) -or ($rollout.plants.Count -eq 0) -or ($rollout.plants -contains $plant)
+            $targetMatch = ($rollout.lines -contains $line) -or ($rollout.ips -contains $pcIp) -or ($rollout.nodes -contains $nodeKey)
+            if ($plantOk -and $targetMatch) {
+                $isMatch = $true
+            }
+        }
+
+        if ($isMatch) {
+            Write-Host "Rollout signal matched ($nodeKey / $pcIp). Launching Bootstrap-NGCAgent.ps1..." -ForegroundColor Cyan
+            $agentDir = "C:\Hardware\NGCTelemetryAgent"
+            if (-not (Test-Path $agentDir)) { New-Item -ItemType Directory -Path $agentDir -Force | Out-Null }
+            $bootstrapPath = "$agentDir\Bootstrap-NGCAgent.ps1"
+            Invoke-WebRequest -Uri "http://$ipAddress/scripts/Bootstrap-NGCAgent.ps1" -OutFile $bootstrapPath -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+            $proc = Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$bootstrapPath`" -ServerIp $ipAddress" -Wait -PassThru -WindowStyle Hidden
+            if ($proc.ExitCode -eq 0) {
+                Write-Host "Migration to NGCTelemetryAgent succeeded. Exiting Push-Telemetry.ps1." -ForegroundColor Green
+                Exit 0
+            } else {
+                Write-Host "Bootstrap exited with code $($proc.ExitCode); continuing normal Push-Telemetry.ps1." -ForegroundColor Yellow
+            }
+        }
+    }
+} catch {
+    # Fail-safe: if rollout file is absent or unreachable, continue normal Push-Telemetry.ps1
+}
+
 
 # 5. EXTRACT CONFIG MODEL
 $configModel = [ordered]@{}

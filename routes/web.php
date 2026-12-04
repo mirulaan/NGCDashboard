@@ -30,6 +30,7 @@ Route::middleware('auth')->group(function () {
     // Agent Fleet & Node Force Update Controls
     Route::post('/agent/force-update', [AgentUpdateController::class, 'forceUpdate'])->name('agent.force-update');
     Route::post('/agent/cancel-force-update', [AgentUpdateController::class, 'cancelForceUpdate'])->name('agent.cancel-force-update');
+    Route::post('/agent/rollout', [AgentUpdateController::class, 'updateRollout'])->name('agent.rollout');
 });
 
 Route::get('/api/sftp/backups/{plant}', [\App\Http\Controllers\DashboardController::class, 'getPlantBackups']);

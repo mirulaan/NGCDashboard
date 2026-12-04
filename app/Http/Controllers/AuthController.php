@@ -62,9 +62,10 @@ class AuthController extends Controller
             ->where('force_update', true)
             ->get()
             ->keyBy('plant');
-        $allPlants = PlantService::PLANTS;
+        $allPlants = PlantService::getAllPlants();
+        $rolloutConfig = $updateService->getRolloutConfig();
 
-        return view('settings', compact('agentManifest', 'globalPolicy', 'plantPolicies', 'allPlants'));
+        return view('settings', compact('agentManifest', 'globalPolicy', 'plantPolicies', 'allPlants', 'rolloutConfig'));
     }
 
     // Handle the password change request

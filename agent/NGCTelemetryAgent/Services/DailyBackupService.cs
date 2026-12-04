@@ -116,10 +116,10 @@ public class DailyBackupService
                 p?.WaitForExit();
             }
 
-            // Stage Hardware
+            // Stage Hardware (excluding NGCTelemetryAgent and legacy monitor folder)
             if (Directory.Exists(@"C:\Hardware"))
             {
-                CopyDirectory(@"C:\Hardware", Path.Combine(stagingDir, "Hardware"));
+                CopyDirectory(@"C:\Hardware", Path.Combine(stagingDir, "Hardware"), ["NGCTelemetryAgent", "monitor"]);
             }
 
             // Stage Program1
@@ -262,7 +262,7 @@ exit
         });
     }
 
-    private static void CopyDirectory(string sourceDir, string targetDir)
+    private static void CopyDirectory(string sourceDir, string targetDir, string[]? excludedDirNames = null)
     {
         Directory.CreateDirectory(targetDir);
         foreach (var file in Directory.GetFiles(sourceDir))
@@ -272,7 +272,12 @@ exit
         }
         foreach (var dir in Directory.GetDirectories(sourceDir))
         {
-            var dest = Path.Combine(targetDir, Path.GetFileName(dir));
+            var dirName = Path.GetFileName(dir);
+            if (excludedDirNames != null && excludedDirNames.Contains(dirName, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var dest = Path.Combine(targetDir, dirName);
             CopyDirectory(dir, dest);
         }
     }

@@ -90,4 +90,46 @@ class AgentUpdateController extends Controller
 
         return back()->with('success', $message);
     }
+
+    /**
+     * Authenticated admin action to update the legacy Auto-Update-Runner rollout signal (agent-rollout.json).
+     */
+    public function updateRollout(Request $request)
+    {
+        $validated = $request->validate([
+            'enabled' => 'nullable|boolean',
+            'mode' => 'required|in:allowlist,all',
+            'plants' => 'nullable|string|max:500',
+            'lines' => 'nullable|string|max:1000',
+            'nodes' => 'nullable|string|max:1000',
+            'ips' => 'nullable|string|max:2000',
+        ]);
+
+        $splitList = static fn (?string $raw): array => $raw
+            ? preg_split('/[\s,;]+/', trim($raw), -1, PREG_SPLIT_NO_EMPTY) ?: []
+            : [];
+
+        $enabled = $request->boolean('enabled');
+        $config = $this->updateService->saveRolloutConfig(
+            $enabled,
+            $validated['mode'],
+            $splitList($validated['plants'] ?? null),
+            $splitList($validated['lines'] ?? null),
+            $splitList($validated['nodes'] ?? null),
+            $splitList($validated['ips'] ?? null),
+            $request->user()?->name ?? 'admin'
+        );
+
+        $stateLabel = $config['enabled']
+            ? ($config['mode'] === 'all' ? 'ENABLED (All Lines)' : 'ENABLED (Allowlist)')
+            : 'PAUSED (Disabled)';
+
+        $message = "Legacy line rollout signal updated: {$stateLabel}.";
+
+        if ($request->wantsJson()) {
+            return response()->json(['message' => $message, 'rollout' => $config], 200);
+        }
+
+        return back()->with('success', $message);
+    }
 }

@@ -141,7 +141,7 @@ $robocopyArgs = @(
     $Source,
     $Destination,
     "/E",
-    "/XF", ".env", "*.sqlite", "*.sqlite-wal", "*.sqlite-shm",
+    "/XF", ".env", "*.sqlite", "*.sqlite-wal", "*.sqlite-shm", "agent-rollout.json",
     "/XD", "storage", ".git", "node_modules", "NGCDashboard_Data", "public\scripts\agent_build", "agent\NGCTelemetryAgent\bin", "agent\NGCTelemetryAgent\obj",
     "/R:2",
     "/W:1",
