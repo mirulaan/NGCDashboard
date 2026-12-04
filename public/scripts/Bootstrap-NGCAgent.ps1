@@ -74,20 +74,28 @@ if ($runningAgent) {
     Start-Sleep -Seconds 2
 }
 
-# 3c. OPTIONAL SILENT PAWNIO DRIVER INSTALL (IF PROVIDED ON SERVER OR LOCAL DIR)
-$pawnIoExe = "$agentDir\PawnIO_setup.exe"
-$pawnIoUrl = "http://$ServerIp/scripts/PawnIO_setup.exe"
-try {
-    if (-not (Test-Path $pawnIoExe)) {
-        Invoke-WebRequest -Uri $pawnIoUrl -OutFile $pawnIoExe -UseBasicParsing -TimeoutSec 10 -ErrorAction Stop
+# 3c. OPTIONAL SILENT PAWNIO DRIVER INSTALL (SKIP IF ALREADY INSTALLED)
+$pawnIoInstalled = (Get-Service -Name "PawnIO" -ErrorAction SilentlyContinue) -or
+                   (Test-Path "$env:SystemRoot\System32\drivers\PawnIO.sys") -or
+                   (Test-Path "$env:ProgramFiles\PawnIO")
+
+if ($pawnIoInstalled) {
+    Write-BootstrapLog "PawnIO driver is already installed. Skipping download/install." "INFO"
+} else {
+    $pawnIoExe = "$agentDir\PawnIO_setup.exe"
+    $pawnIoUrl = "http://$ServerIp/scripts/PawnIO_setup.exe"
+    try {
+        if (-not (Test-Path $pawnIoExe)) {
+            Invoke-WebRequest -Uri $pawnIoUrl -OutFile $pawnIoExe -UseBasicParsing -TimeoutSec 10 -ErrorAction Stop
+        }
+        if ((Test-Path $pawnIoExe) -and (Get-Item $pawnIoExe).Length -gt 10000) {
+            Write-BootstrapLog "Installing PawnIO driver silently..."
+            Start-Process -FilePath $pawnIoExe -ArgumentList "-install", "-silent" -Wait -NoNewWindow -ErrorAction SilentlyContinue
+        }
+    } catch {
+        # Optional: server may not host PawnIO_setup.exe if already installed
+        Remove-Item -Path $pawnIoExe -Force -ErrorAction SilentlyContinue
     }
-    if ((Test-Path $pawnIoExe) -and (Get-Item $pawnIoExe).Length -gt 10000) {
-        Write-BootstrapLog "Installing PawnIO driver silently..."
-        Start-Process -FilePath $pawnIoExe -ArgumentList "-install", "-silent" -Wait -NoNewWindow -ErrorAction SilentlyContinue
-    }
-} catch {
-    # Optional: server may not host PawnIO_setup.exe if already installed
-    Remove-Item -Path $pawnIoExe -Force -ErrorAction SilentlyContinue
 }
 
 # 4. DOWNLOAD AGENT ARTIFACTS (Prefer /scripts/update/NGCTelemetryAgent.exe + SHA-256 verification)

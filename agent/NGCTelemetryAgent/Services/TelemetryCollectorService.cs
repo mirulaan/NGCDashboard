@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Xml;
+using System.Xml.Linq;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using NGCTelemetryAgent.Models;
@@ -53,24 +54,19 @@ public class TelemetryCollectorService
         {
             try
             {
-                var doc = new XmlDocument();
-                doc.Load(xmlPath);
-
-                var stringNodes = doc.SelectNodes("//String");
-                if (stringNodes != null)
+                // Use XDocument + LocalName so LabVIEW xmlns="..." namespaces never break node lookup
+                var doc = XDocument.Load(xmlPath);
+                foreach (var node in doc.Descendants().Where(e => e.Name.LocalName == "String"))
                 {
-                    foreach (XmlNode node in stringNodes)
-                    {
-                        var name = node.SelectSingleNode("Name")?.InnerText;
-                        var val = node.SelectSingleNode("Val")?.InnerText ?? "";
+                    var name = node.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value?.Trim();
+                    var val = node.Elements().FirstOrDefault(e => e.Name.LocalName == "Val")?.Value?.Trim() ?? "";
 
-                        switch (name)
-                        {
-                            case "P_str": payload.Plant = val; break;
-                            case "L_str": payload.Line = val; break;
-                            case "T1_str": payload.Tier1 = val; break;
-                            case "T2_str": payload.Tier2 = val; break;
-                        }
+                    switch (name)
+                    {
+                        case "P_str": payload.Plant = val; break;
+                        case "L_str": payload.Line = val; break;
+                        case "T1_str": payload.Tier1 = val; break;
+                        case "T2_str": payload.Tier2 = val; break;
                     }
                 }
             }

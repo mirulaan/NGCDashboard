@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Xml;
+using System.Xml.Linq;
 using NGCTelemetryAgent.Models;
 
 namespace NGCTelemetryAgent.Services;
@@ -63,20 +64,14 @@ public class DailyBackupService
 
             if (File.Exists(xmlPath))
             {
-                var xmlDoc = new XmlDocument();
-                xmlDoc.Load(xmlPath);
-
-                var stringNodes = xmlDoc.SelectNodes("//String");
-                if (stringNodes != null)
+                var doc = XDocument.Load(xmlPath);
+                foreach (var node in doc.Descendants().Where(e => e.Name.LocalName == "String"))
                 {
-                    foreach (XmlNode node in stringNodes)
-                    {
-                        var name = node.SelectSingleNode("Name")?.InnerText;
-                        var val = node.SelectSingleNode("Val")?.InnerText ?? "";
-                        if (name == "P_str") plant = val;
-                        else if (name == "L_str") line = val;
-                        else if (name == "T1_str") tier = val;
-                    }
+                    var name = node.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value?.Trim();
+                    var val = node.Elements().FirstOrDefault(e => e.Name.LocalName == "Val")?.Value?.Trim() ?? "";
+                    if (name == "P_str" && !string.IsNullOrEmpty(val)) plant = val;
+                    else if (name == "L_str" && !string.IsNullOrEmpty(val)) line = val;
+                    else if (name == "T1_str" && !string.IsNullOrEmpty(val)) tier = val;
                 }
             }
             else
