@@ -157,25 +157,28 @@ if not exist "%IIS_UPDATE%" (
     mkdir "%IIS_UPDATE%"
 )
 
-move /Y "%SRC_DIR%NGCTelemetryAgent.exe" "%IIS_UPDATE%\NGCTelemetryAgent.exe" >NUL
+copy /Y "%SRC_DIR%NGCTelemetryAgent.exe" "%IIS_UPDATE%\NGCTelemetryAgent.exe" >NUL
 if errorlevel 1 (
-    echo [ERROR] Failed to move NGCTelemetryAgent.exe to %IIS_UPDATE% ^(Run as Administrator?^)
+    echo [ERROR] Failed to copy NGCTelemetryAgent.exe to %IIS_UPDATE% ^(Run as Administrator?^)
     pause
     exit /b 1
 )
+del /F /Q "%SRC_DIR%NGCTelemetryAgent.exe" >NUL 2>&1
 
 if exist "%SRC_DIR%agent-manifest.json" (
-    move /Y "%SRC_DIR%agent-manifest.json" "%IIS_UPDATE%\agent-manifest.json" >NUL
+    copy /Y "%SRC_DIR%agent-manifest.json" "%IIS_UPDATE%\agent-manifest.json" >NUL
     if errorlevel 1 (
-        echo [ERROR] Failed to move agent-manifest.json to %IIS_UPDATE%
+        echo [ERROR] Failed to copy agent-manifest.json to %IIS_UPDATE%
         pause
         exit /b 1
     )
+    del /F /Q "%SRC_DIR%agent-manifest.json" >NUL 2>&1
 )
 
-REM Reset inherited NTFS permissions and grant IIS Anonymous/AppPool read access (prevents IIS 401.3)
+REM Ensure inherited NTFS permissions and grant IIS Anonymous/AppPool read access (prevents IIS 401.3)
+icacls "%IIS_UPDATE%" /inheritance:e /T >NUL 2>&1
 icacls "%IIS_UPDATE%" /reset /T >NUL 2>&1
-icacls "%IIS_UPDATE%" /grant "IIS_IUSRS:(OI)(CI)R" /grant "IUSR:(OI)(CI)R" /T >NUL 2>&1
+icacls "%IIS_UPDATE%" /grant "IIS_IUSRS:(OI)(CI)R" /grant "IUSR:(OI)(CI)R" /grant "Users:(OI)(CI)R" /T >NUL 2>&1
 
 echo [SUCCESS] Moved NGCTelemetryAgent v$agentVersion to:
 echo   %IIS_UPDATE%\NGCTelemetryAgent.exe
