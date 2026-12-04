@@ -16,12 +16,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '9.0.x'
 
       - name: Build Standalone Windows Agent Package
         shell: pwsh
@@ -29,9 +29,12 @@ jobs:
           ./agent/Build-AgentPackage.ps1
 
       - name: Upload Build Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: NGCTelemetryAgent-Windows-x64
           path: |
             public/scripts/NGCTelemetryAgent.zip
             public/scripts/NGCTelemetryAgent.exe
+            public/scripts/update/NGCTelemetryAgent.exe
+            public/scripts/update/agent-manifest.json
+            public/scripts/update/Copy-ToServer.bat
