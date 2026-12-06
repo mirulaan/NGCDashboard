@@ -49,6 +49,29 @@
             $skuLabel = 'White Mode';
             $skuStyle = 'bg-white text-slate-700 border-slate-300 shadow-sm';
         }
+
+        // Network Devices Summary
+        $networkDevices = is_array($data['Network_Devices'] ?? null) ? $data['Network_Devices'] : null;
+        $netTotal = $networkDevices !== null ? count($networkDevices) : 0;
+        $netOnline = $networkDevices !== null ? collect($networkDevices)->filter(fn ($d) => !empty($d['Online']))->count() : 0;
+        $netOffline = $netTotal - $netOnline;
+        $latestNetTimestamp = $history->first()?->created_at?->format('Y-m-d H:i:s') ?? 'Latest';
+
+        $networkDeviceSnapshots = [];
+        if ($networkDevices !== null) {
+            $networkDeviceSnapshots['latest'] = [
+                'label' => 'Latest (' . $latestNetTimestamp . ')',
+                'devices' => $networkDevices,
+            ];
+        }
+        foreach ($history->take(15) as $logItem) {
+            if (is_array($logItem->network_devices) && count($logItem->network_devices) > 0) {
+                $networkDeviceSnapshots['log-' . $logItem->id] = [
+                    'label' => $logItem->created_at->format('Y-m-d H:i:s'),
+                    'devices' => $logItem->network_devices,
+                ];
+            }
+        }
     @endphp
 
     <div class="flex h-full w-full overflow-hidden max-w-[1920px] mx-auto shadow-2xl">
@@ -82,6 +105,29 @@
                             <span class="w-1.5 h-1.5 rounded-full {{ $nodeIp !== '-' ? 'bg-indigo-500' : 'bg-slate-400' }}"></span>
                             IP: <span class="text-indigo-600 select-all">{{ $nodeIp }}</span>
                         </span>
+                        @if($networkDevices !== null && $netTotal > 0)
+                            @php
+                                $netBadgeClass = $netOffline === 0
+                                    ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                                    : 'text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100';
+                                $netDotClass = $netOffline === 0 ? 'bg-emerald-500' : 'bg-rose-500 animate-pulse';
+                            @endphp
+                            <button type="button"
+                                    id="btn-network-devices"
+                                    onclick="openNetworkDevicesModal('latest')"
+                                    title="Click to inspect all {{ $netTotal }} monitored network devices"
+                                    class="ml-1 flex items-center gap-1.5 text-[10px] font-mono font-bold px-2.5 py-1 rounded-md border shadow-sm transition-colors cursor-pointer {{ $netBadgeClass }}">
+                                <span class="w-1.5 h-1.5 rounded-full {{ $netDotClass }}"></span>
+                                Devices: {{ $netOnline }}/{{ $netTotal }}
+                            </button>
+                        @else
+                            <span id="btn-network-devices"
+                                  title="No network device telemetry reported yet"
+                                  class="ml-1 flex items-center gap-1.5 text-[10px] font-mono font-bold text-slate-400 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                                <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
+                                Devices: -
+                            </span>
+                        @endif
                     </nav>
                     <div>
                         <h2 class="text-2xl font-extrabold text-slate-900 tracking-tight leading-none">Plant {{ $plant }} <span class="text-slate-400 font-light">| Line {{ $line }} | Side {{ $side }}</span></h2>
@@ -447,17 +493,40 @@
                                     <th class="px-3 py-2 font-bold uppercase tracking-wider text-[8px] bg-slate-50 border-b border-slate-200">Time</th>
                                     <th class="px-3 py-2 font-bold uppercase tracking-wider text-[8px] bg-slate-50 border-b border-slate-200">IP Address</th>
                                     <th class="px-3 py-2 font-bold uppercase tracking-wider text-[8px] bg-slate-50 border-b border-slate-200">MW Ver</th>
+                                    <th class="px-3 py-2 font-bold uppercase tracking-wider text-[8px] bg-slate-50 border-b border-slate-200 text-right">Devices</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
                                 @forelse($history->take(15) as $log)
+                                    @php
+                                        $logDevices = is_array($log->network_devices) ? $log->network_devices : null;
+                                        $logTotal = $logDevices !== null ? count($logDevices) : 0;
+                                        $logOnline = $logDevices !== null ? collect($logDevices)->filter(fn ($d) => !empty($d['Online']))->count() : 0;
+                                    @endphp
                                     <tr class="hover:bg-slate-50/80">
                                         <td class="px-3 py-1.5 font-mono text-slate-500">{{ $log->created_at->format('m-d H:i') }}</td>
                                         <td class="px-3 py-1.5 font-mono text-[9px] text-slate-600">{{ $log->ip_address ?? '-' }}</td>
                                         <td class="px-3 py-1.5"><span class="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded text-[9px] font-mono">{{ $log->version_middleware ?? 'Unknown' }}</span></td>
+                                        <td class="px-3 py-1.5 text-right">
+                                            @if($logTotal > 0)
+                                                @php
+                                                    $rowDevClass = $logOnline === $logTotal
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100';
+                                                @endphp
+                                                <button type="button"
+                                                        onclick="openNetworkDevicesModal('log-{{ $log->id }}')"
+                                                        title="View network device snapshot at {{ $log->created_at->format('Y-m-d H:i:s') }}"
+                                                        class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors cursor-pointer {{ $rowDevClass }}">
+                                                    {{ $logOnline }}/{{ $logTotal }}
+                                                </button>
+                                            @else
+                                                <span class="text-slate-300 font-mono text-[9px]">-</span>
+                                            @endif
+                                        </td>
                                     </tr>
                                 @empty
-                                    <tr><td colspan="3" class="px-3 py-4 text-center text-slate-400 text-[10px]">No data.</td></tr>
+                                    <tr><td colspan="4" class="px-3 py-4 text-center text-slate-400 text-[10px]">No data.</td></tr>
                                 @endforelse
                             </tbody>
                         </table>
@@ -803,6 +872,122 @@
             updateSsdChart('monthly'); 
             updateGpuChart('daily'); 
         });
+
+        // Network Devices Modal Logic
+        const networkDeviceSnapshots = @json($networkDeviceSnapshots);
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function openNetworkDevicesModal(snapshotKey) {
+            const snap = networkDeviceSnapshots[snapshotKey];
+            if (!snap || !Array.isArray(snap.devices)) return;
+
+            const modal = document.getElementById('network-devices-modal');
+            const subtitle = document.getElementById('network-devices-modal-subtitle');
+            const summary = document.getElementById('network-devices-modal-summary');
+            const body = document.getElementById('network-devices-modal-body');
+
+            const devices = snap.devices;
+            const total = devices.length;
+            const online = devices.filter(d => Boolean(d.Online)).length;
+            const offline = total - online;
+
+            subtitle.textContent = `Plant {{ $plant }} | Line {{ $line }} | Side {{ $side }} — ${snap.label}`;
+            summary.innerHTML = `
+                <span class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Online: ${online}</span>
+                <span class="px-2.5 py-1 rounded-md text-[11px] font-bold ${offline > 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-500 border-slate-200'} border">Offline: ${offline}</span>
+                <span class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">Total: ${total}</span>
+            `;
+
+            const groups = {};
+            devices.forEach(dev => {
+                const iface = dev.Interface || 'Other';
+                if (!groups[iface]) groups[iface] = [];
+                groups[iface].push(dev);
+            });
+
+            body.innerHTML = Object.entries(groups).map(([iface, list]) => {
+                const gOnline = list.filter(d => Boolean(d.Online)).length;
+                const gTotal = list.length;
+                const headerBadge = gOnline === gTotal
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200';
+
+                const cards = list.map(dev => {
+                    const isOnline = Boolean(dev.Online);
+                    const cardCls = isOnline
+                        ? 'bg-white border-slate-200'
+                        : 'bg-rose-50/70 border-rose-300';
+                    const pillCls = isOnline
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-100 text-rose-700 border-rose-300';
+                    const dotCls = isOnline ? 'bg-emerald-500' : 'bg-rose-500';
+
+                    return `
+                        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border ${cardCls}">
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold text-slate-800 truncate">${escapeHtml(dev.Name)}</div>
+                                <div class="text-[10px] font-mono text-slate-500">${escapeHtml(dev.Ip)}</div>
+                            </div>
+                            <span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-extrabold uppercase border ${pillCls}">
+                                <span class="w-1.5 h-1.5 rounded-full ${dotCls}"></span>
+                                ${isOnline ? 'Online' : 'Offline'}
+                            </span>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3">
+                        <div class="flex items-center justify-between mb-2.5">
+                            <h4 class="text-xs font-extrabold text-slate-800 uppercase tracking-wider">${escapeHtml(iface)}</h4>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${headerBadge}">${gOnline}/${gTotal}</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                            ${cards}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeNetworkDevicesModal() {
+            const modal = document.getElementById('network-devices-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeNetworkDevicesModal();
+        });
     </script>
+
+    <!-- Network Devices Modal -->
+    <div id="network-devices-modal"
+         onclick="if(event.target === this) closeNetworkDevicesModal()"
+         class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/80 flex-none">
+                <div>
+                    <h3 class="text-sm font-extrabold text-slate-900">Network Device Status</h3>
+                    <p id="network-devices-modal-subtitle" class="text-[11px] font-mono text-slate-500 mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeNetworkDevicesModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer" title="Close (Esc)">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div id="network-devices-modal-summary" class="px-5 py-2.5 border-b border-slate-100 flex items-center gap-2 bg-white flex-none"></div>
+            <div id="network-devices-modal-body" class="p-5 overflow-y-auto space-y-4 flex-1"></div>
+        </div>
+    </div>
 </body>
 </html>

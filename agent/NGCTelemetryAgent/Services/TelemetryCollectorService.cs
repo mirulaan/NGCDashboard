@@ -24,7 +24,7 @@ public class TelemetryCollectorService
         _sensors = sensors;
     }
 
-    public TelemetryPayload Collect(BackupStatus? currentBackupStatus = null)
+    public TelemetryPayload Collect(BackupStatus? currentBackupStatus = null, bool includeNetworkProbe = true)
     {
         var payload = new TelemetryPayload
         {
@@ -43,6 +43,12 @@ public class TelemetryCollectorService
         ExtractFileVersions(payload);
         ExtractStorageHealth(payload);
         ExtractThermals(payload);
+
+        // 6. Local Network Device Reachability (Parallel ICMP Ping)
+        if (includeNetworkProbe)
+        {
+            payload.NetworkDevices = ProbeNetworkDevicesAsync(payload.Tier1).GetAwaiter().GetResult();
+        }
 
         return payload;
     }
@@ -445,5 +451,131 @@ public class TelemetryCollectorService
         public uint DeviceType;
         public uint DeviceNumber;
         public uint PartitionNumber;
+    }
+
+    public async Task<List<NetworkDeviceStatus>> ProbeNetworkDevicesAsync(string? fallbackTier1 = null)
+    {
+        var targets = BuildNetworkDeviceTargets(fallbackTier1);
+
+        var tasks = targets.Select(async target =>
+        {
+            bool online = false;
+            try
+            {
+                using var ping = new Ping();
+                var reply = await ping.SendPingAsync(target.Ip, 500).ConfigureAwait(false);
+                online = reply.Status == IPStatus.Success;
+            }
+            catch
+            {
+                online = false;
+            }
+
+            return new NetworkDeviceStatus
+            {
+                Interface = target.Interface,
+                Group = target.Group,
+                Name = target.Name,
+                Ip = target.Ip,
+                Online = online
+            };
+        });
+
+        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        return results.ToList();
+    }
+
+    private List<(string Interface, string Group, string Name, string Ip)> BuildNetworkDeviceTargets(string? fallbackTier1)
+    {
+        var targets = new List<(string Interface, string Group, string Name, string Ip)>
+        {
+            // Eth1 (10gtek) - PRE
+            ("Eth1 (10gtek)", "PRE", "PRE_TOP", "10.10.1.21"),
+            ("Eth1 (10gtek)", "PRE", "PRE_BTM", "10.10.1.22"),
+            ("Eth1 (10gtek)", "PRE", "PRE_LIC", "10.10.1.23"),
+
+            // Eth1 (10gtek) - POST_TOP
+            ("Eth1 (10gtek)", "POST_TOP", "POST_TOP_01", "10.10.1.31"),
+            ("Eth1 (10gtek)", "POST_TOP", "POST_TOP_02", "10.10.1.32"),
+            ("Eth1 (10gtek)", "POST_TOP", "POST_LIC_TOP", "10.10.1.33"),
+
+            // Eth1 (10gtek) - POST_BTM
+            ("Eth1 (10gtek)", "POST_BTM", "POST_BTM_01", "10.10.1.41"),
+            ("Eth1 (10gtek)", "POST_BTM", "POST_BTM_02", "10.10.1.42"),
+            ("Eth1 (10gtek)", "POST_BTM", "POST_LIC_BTM", "10.10.1.43"),
+
+            // Eth1 (10gtek) - GSS
+            ("Eth1 (10gtek)", "GSS", "GSS_TOP", "10.10.1.51"),
+            ("Eth1 (10gtek)", "GSS", "GSS_BTM", "10.10.1.52"),
+            ("Eth1 (10gtek)", "GSS", "GSS_LIC", "10.10.1.53"),
+
+            // Eth1 (10gtek) - FV
+            ("Eth1 (10gtek)", "FV", "FV_TOP", "10.10.1.61"),
+            ("Eth1 (10gtek)", "FV", "FV_BTM", "10.10.1.62"),
+            ("Eth1 (10gtek)", "FV", "FV_LIC", "10.10.1.63"),
+        };
+
+        // Eth4 (POE Switch) - Disabled by default via config.json (EnableEth4PoeSwitch)
+        if (_config.EnableEth4PoeSwitch)
+        {
+            targets.Add(("Eth4 (POE Switch)", "Thermal", "Thermal_01", "10.10.2.11"));
+            targets.Add(("Eth4 (POE Switch)", "Thermal", "Thermal_02", "10.10.2.12"));
+            targets.Add(("Eth4 (POE Switch)", "Thermal", "Thermal_03", "10.10.2.13"));
+            targets.Add(("Eth4 (POE Switch)", "Thermal", "Thermal_04", "10.10.2.14"));
+            targets.Add(("Eth4 (POE Switch)", "Thermal", "Thermal_05", "10.10.2.15"));
+            targets.Add(("Eth4 (POE Switch)", "Thermal", "Thermal_06", "10.10.2.16"));
+            targets.Add(("Eth4 (POE Switch)", "Thermal", "Thermal_07", "10.10.2.17"));
+        }
+
+        // Eth4 (Alias) - ID reader & peer Left/Right PC
+        targets.Add(("Eth4 (Alias)", "Alias", "ID_reader", "192.168.200.10"));
+        var (peerName, peerIp) = ResolveEth4PeerTarget(fallbackTier1);
+        targets.Add(("Eth4 (Alias)", "Peer PC", peerName, peerIp));
+
+        // Eth3 - IO modules
+        targets.Add(("Eth3", "IO", "IO_Top", "10.10.4.10"));
+        targets.Add(("Eth3", "IO", "IO_Btm", "10.10.4.20"));
+        targets.Add(("Eth3", "IO", "IO_LED_Array", "10.10.4.30"));
+
+        return targets;
+    }
+
+    private static (string Name, string Ip) ResolveEth4PeerTarget(string? fallbackTier1)
+    {
+        try
+        {
+            var localIps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                var ipProps = ni.GetIPProperties();
+                foreach (var addr in ipProps.UnicastAddresses)
+                {
+                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork)
+                    {
+                        localIps.Add(addr.Address.ToString());
+                    }
+                }
+            }
+
+            if (localIps.Contains("192.168.200.1"))
+            {
+                return ("Right_PC", "192.168.200.2");
+            }
+
+            if (localIps.Contains("192.168.200.2"))
+            {
+                return ("Left_PC", "192.168.200.1");
+            }
+        }
+        catch { }
+
+        // Fallback to PC_Info.xml Tier1 when Eth4 alias IP is not locally present
+        var tier = (fallbackTier1 ?? "").Trim().ToUpperInvariant();
+        if (tier.StartsWith("R"))
+        {
+            return ("Left_PC", "192.168.200.1");
+        }
+
+        return ("Right_PC", "192.168.200.2");
     }
 }

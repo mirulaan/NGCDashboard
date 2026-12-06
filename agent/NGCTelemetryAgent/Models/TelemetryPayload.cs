@@ -37,6 +37,9 @@ public class TelemetryPayload
 
     [JsonPropertyName("PC Thermal")]
     public Dictionary<string, string> PcThermal { get; set; } = new();
+
+    [JsonPropertyName("Network_Devices")]
+    public List<NetworkDeviceStatus> NetworkDevices { get; set; } = new();
 }
 
 public class AgentInfo
@@ -126,4 +129,22 @@ public class SsdStatus
 
     [JsonPropertyName("HealthStatus")]
     public string HealthStatus { get; set; } = "PASSED";
+}
+
+public class NetworkDeviceStatus
+{
+    [JsonPropertyName("Interface")]
+    public string Interface { get; set; } = "";
+
+    [JsonPropertyName("Group")]
+    public string Group { get; set; } = "";
+
+    [JsonPropertyName("Name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("Ip")]
+    public string Ip { get; set; } = "";
+
+    [JsonPropertyName("Online")]
+    public bool Online { get; set; }
 }

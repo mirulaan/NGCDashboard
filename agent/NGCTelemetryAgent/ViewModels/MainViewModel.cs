@@ -31,6 +31,23 @@ public sealed class KeyValueRow
     public bool IsOk { get; init; } = true;
 }
 
+public sealed class NetworkDeviceRow
+{
+    public string Name { get; init; } = "";
+    public string Ip { get; init; } = "";
+    public string Group { get; init; } = "";
+    public bool Online { get; init; }
+    public string StatusText => Online ? "ONLINE" : "OFFLINE";
+}
+
+public sealed class NetworkDeviceGroupItem
+{
+    public string InterfaceName { get; init; } = "";
+    public string SummaryText { get; init; } = "";
+    public bool AllOnline { get; init; }
+    public List<NetworkDeviceRow> Devices { get; init; } = new();
+}
+
 public sealed class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly AgentConfig _config;
@@ -81,6 +98,14 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private string _skuModeBadgeText = "COLOR (Mode 0)";
     private string _visionLastAuditText = "Audited: --:--:--";
 
+    // Network Devices Tab
+    private string _networkOnlineSummaryText = "ONLINE: -";
+    private string _networkOfflineSummaryText = "OFFLINE: -";
+    private bool _hasOfflineNetworkDevices;
+    private string _networkLastCheckedText = "Checked: --:--:--";
+    private bool _isPingingNetwork;
+    private bool _enableEth4PoeSwitch;
+
     // Backup Card
     private string _backupScheduleDisplay = "18:00:00";
     private string _backupStatusBadge = "PENDING";
@@ -130,9 +155,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _uiDispatcher = System.Windows.Application.Current.Dispatcher;
 
         LoadConfigIntoForm();
+        _enableEth4PoeSwitch = _config.EnableEth4PoeSwitch;
 
         PushNowCommand = new AsyncRelayCommand(PushNowAsync);
         RefreshAuditCommand = new RelayCommand(RefreshVisionAuditing);
+        PingNowCommand = new AsyncRelayCommand(RefreshNetworkDevicesAsync);
         RunBackupNowCommand = new AsyncRelayCommand(RunBackupNowAsync);
         CheckUpdatesCommand = new AsyncRelayCommand(CheckForUpdatesAsync);
         InstallUpdateCommand = new AsyncRelayCommand(InstallUpdateAsync, () => CanInstallUpdate);
@@ -156,14 +183,17 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         RefreshHardwareVitals();
         RefreshVisionAuditing();
+        _ = RefreshNetworkDevicesAsync();
     }
 
     public ObservableCollection<SsdGridItem> SsdItems { get; } = new();
     public ObservableCollection<KeyValueRow> VisionModels { get; } = new();
     public ObservableCollection<KeyValueRow> SoftwareVersions { get; } = new();
+    public ObservableCollection<NetworkDeviceGroupItem> NetworkDeviceGroups { get; } = new();
 
     public ICommand PushNowCommand { get; }
     public ICommand RefreshAuditCommand { get; }
+    public ICommand PingNowCommand { get; }
     public ICommand RunBackupNowCommand { get; }
     public ICommand CheckUpdatesCommand { get; }
     public ICommand InstallUpdateCommand { get; }
@@ -198,6 +228,26 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     public string SkuModeBadgeText { get => _skuModeBadgeText; set => SetProperty(ref _skuModeBadgeText, value); }
     public string VisionLastAuditText { get => _visionLastAuditText; set => SetProperty(ref _visionLastAuditText, value); }
+
+    public string NetworkOnlineSummaryText { get => _networkOnlineSummaryText; set => SetProperty(ref _networkOnlineSummaryText, value); }
+    public string NetworkOfflineSummaryText { get => _networkOfflineSummaryText; set => SetProperty(ref _networkOfflineSummaryText, value); }
+    public bool HasOfflineNetworkDevices { get => _hasOfflineNetworkDevices; set => SetProperty(ref _hasOfflineNetworkDevices, value); }
+    public string NetworkLastCheckedText { get => _networkLastCheckedText; set => SetProperty(ref _networkLastCheckedText, value); }
+    public bool IsPingingNetwork { get => _isPingingNetwork; set => SetProperty(ref _isPingingNetwork, value); }
+    public bool EnableEth4PoeSwitch
+    {
+        get => _enableEth4PoeSwitch;
+        set
+        {
+            if (SetProperty(ref _enableEth4PoeSwitch, value))
+            {
+                _config.EnableEth4PoeSwitch = value;
+                _configService.Save(_config);
+                _logService.Log($"Eth4 (POE Switch) monitoring {(value ? "ENABLED" : "DISABLED")} (saved to config.json).", "INFO");
+                _ = RefreshNetworkDevicesAsync();
+            }
+        }
+    }
 
     public string BackupScheduleDisplay { get => _backupScheduleDisplay; set => SetProperty(ref _backupScheduleDisplay, value); }
     public string BackupStatusBadge { get => _backupStatusBadge; set => SetProperty(ref _backupStatusBadge, value); }
@@ -236,7 +286,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            var payload = _collector.Collect(_backupService.CurrentStatus);
+            var payload = _collector.Collect(_backupService.CurrentStatus, includeNetworkProbe: false);
 
             _currentPlant = payload.Plant;
             _currentLine = payload.Line;
@@ -317,7 +367,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            var payload = _collector.Collect(_backupService.CurrentStatus);
+            var payload = _collector.Collect(_backupService.CurrentStatus, includeNetworkProbe: false);
 
             var sku = payload.ConfigModel.GetValueOrDefault("SkuMode", "0");
             var skuText = sku switch { "1" => "BLACK", "2" => "WHITE", _ => "COLOR" };
@@ -351,6 +401,57 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             _logService.Log($"Vision audit failed: {ex.Message}", "ERROR");
+        }
+    }
+
+    public async Task RefreshNetworkDevicesAsync()
+    {
+        if (IsPingingNetwork) return;
+
+        try
+        {
+            IsPingingNetwork = true;
+            var devices = await _collector.ProbeNetworkDevicesAsync(_currentSide);
+
+            await _uiDispatcher.InvokeAsync(() =>
+            {
+                var total = devices.Count;
+                var online = devices.Count(d => d.Online);
+                var offline = total - online;
+
+                NetworkOnlineSummaryText = $"ONLINE: {online}/{total}";
+                NetworkOfflineSummaryText = $"OFFLINE: {offline}";
+                HasOfflineNetworkDevices = offline > 0;
+                NetworkLastCheckedText = $"Checked: {DateTime.Now:HH:mm:ss}";
+
+                NetworkDeviceGroups.Clear();
+                foreach (var group in devices.GroupBy(d => d.Interface))
+                {
+                    var list = group.ToList();
+                    var gOnline = list.Count(d => d.Online);
+                    NetworkDeviceGroups.Add(new NetworkDeviceGroupItem
+                    {
+                        InterfaceName = group.Key.ToUpperInvariant(),
+                        SummaryText = $"{gOnline}/{list.Count} ONLINE",
+                        AllOnline = gOnline == list.Count,
+                        Devices = list.Select(d => new NetworkDeviceRow
+                        {
+                            Name = d.Name,
+                            Ip = d.Ip,
+                            Group = d.Group,
+                            Online = d.Online
+                        }).ToList()
+                    });
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            _logService.Log($"Network device ping probe failed: {ex.Message}", "WARNING");
+        }
+        finally
+        {
+            IsPingingNetwork = false;
         }
     }
 

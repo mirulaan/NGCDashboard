@@ -30,4 +30,7 @@ public class AgentConfig
 
     [JsonPropertyName("StartMinimized")]
     public bool StartMinimized { get; set; } = true;
+
+    [JsonPropertyName("EnableEth4PoeSwitch")]
+    public bool EnableEth4PoeSwitch { get; set; } = false;
 }

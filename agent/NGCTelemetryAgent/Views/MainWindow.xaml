@@ -233,7 +233,166 @@
                 </Grid>
             </TabItem>
 
-            <!-- TAB 3: BACKUP, SETTINGS & UPDATES -->
+            <!-- TAB 3: NETWORK DEVICES -->
+            <TabItem Header="Network Devices">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar -->
+                    <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="14,10" Margin="0,0,0,12">
+                        <DockPanel LastChildFill="False">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="8" Padding="10,4" Margin="0,0,8,0">
+                                    <TextBlock Text="{Binding NetworkOnlineSummaryText}" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#047857" />
+                                </Border>
+                                <Border CornerRadius="8" BorderThickness="1" Padding="10,4" Margin="0,0,12,0">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#F1F5F9" />
+                                            <Setter Property="BorderBrush" Value="#CBD5E1" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasOfflineNetworkDevices}" Value="True">
+                                                    <Setter Property="Background" Value="#FEF2F2" />
+                                                    <Setter Property="BorderBrush" Value="#FECACA" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding NetworkOfflineSummaryText}" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#64748B" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasOfflineNetworkDevices}" Value="True">
+                                                        <Setter Property="Foreground" Value="#B91C1C" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Border>
+                                <TextBlock Text="{Binding NetworkLastCheckedText}" FontFamily="Consolas" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                            </StackPanel>
+
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <CheckBox Content="Monitor Eth4 (POE Switch)"
+                                          IsChecked="{Binding EnableEth4PoeSwitch}"
+                                          VerticalAlignment="Center"
+                                          FontSize="12"
+                                          FontWeight="SemiBold"
+                                          Margin="0,0,14,0" />
+                                <Button Content="Ping Now" Command="{Binding PingNowCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Grouped Device Cards -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding NetworkDeviceGroups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12" Padding="14,12">
+                                        <StackPanel>
+                                            <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                                                <TextBlock DockPanel.Dock="Left" Text="{Binding InterfaceName}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                                                <Border DockPanel.Dock="Right" CornerRadius="6" BorderThickness="1" Padding="8,2">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="#FEF2F2" />
+                                                            <Setter Property="BorderBrush" Value="#FECACA" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding AllOnline}" Value="True">
+                                                                    <Setter Property="Background" Value="#ECFDF5" />
+                                                                    <Setter Property="BorderBrush" Value="#A7F3D0" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding SummaryText}" FontFamily="Consolas" FontSize="10.5" FontWeight="Bold">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="#B91C1C" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding AllOnline}" Value="True">
+                                                                        <Setter Property="Foreground" Value="#047857" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                            </DockPanel>
+
+                                            <ItemsControl ItemsSource="{Binding Devices}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Width="225" Margin="0,0,8,8" Padding="10,7" CornerRadius="8" BorderThickness="1">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="#FEF2F2" />
+                                                                    <Setter Property="BorderBrush" Value="#FCA5A5" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Online}" Value="True">
+                                                                            <Setter Property="Background" Value="#F8FAFC" />
+                                                                            <Setter Property="BorderBrush" Value="#E2E8F0" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <DockPanel LastChildFill="True">
+                                                                <Border DockPanel.Dock="Right" VerticalAlignment="Center" CornerRadius="5" BorderThickness="1" Padding="6,2" Margin="8,0,0,0">
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Background" Value="#FEE2E2" />
+                                                                            <Setter Property="BorderBrush" Value="#FCA5A5" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding Online}" Value="True">
+                                                                                    <Setter Property="Background" Value="#D1FAE5" />
+                                                                                    <Setter Property="BorderBrush" Value="#6EE7B7" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                    <TextBlock Text="{Binding StatusText}" FontSize="9.5" FontWeight="Bold">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Foreground" Value="#B91C1C" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding Online}" Value="True">
+                                                                                        <Setter Property="Foreground" Value="#047857" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </Border>
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
+                                                                    <TextBlock Text="{Binding Ip}" FontFamily="Consolas" FontSize="10.5" Foreground="#64748B" />
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 4: BACKUP, SETTINGS & UPDATES -->
             <TabItem x:Name="SettingsTabItem" Header="Backup, Settings &amp; Updates">
                 <ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
                     <Grid>

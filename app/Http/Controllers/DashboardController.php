@@ -121,6 +121,13 @@ class DashboardController extends Controller
             'PC Thermal.GPU Temp' => 'nullable|string',
             'PC Thermal.GPU Power' => 'nullable|string',
             'PC Thermal.GPU Clock' => 'nullable|string',
+
+            'Network_Devices' => 'nullable|array',
+            'Network_Devices.*.Interface' => 'required_with:Network_Devices|string',
+            'Network_Devices.*.Group' => 'nullable|string',
+            'Network_Devices.*.Name' => 'required_with:Network_Devices|string',
+            'Network_Devices.*.Ip' => 'required_with:Network_Devices|string',
+            'Network_Devices.*.Online' => 'required_with:Network_Devices|boolean',
         ]);
 
         // Fix PowerShell's 1-item JSON quirk: If it's a single flat object, wrap it in an array
@@ -173,6 +180,7 @@ class DashboardController extends Controller
             'gpu_temp' => $validated['PC Thermal']['GPU Temp'] ?? null,
             'gpu_power' => $validated['PC Thermal']['GPU Power'] ?? null,
             'gpu_clock' => $validated['PC Thermal']['GPU Clock'] ?? null,
+            'network_devices' => $validated['Network_Devices'] ?? null,
         ]);
 
         // 2. Loop through SSDs and save them linked to this log
@@ -495,6 +503,9 @@ class DashboardController extends Controller
             if (empty($data['IpAddress']) && $latestRecord && ! empty($latestRecord->ip_address)) {
                 $data['IpAddress'] = $latestRecord->ip_address;
             }
+            if (! array_key_exists('Network_Devices', $data) && $latestRecord && $latestRecord->network_devices !== null) {
+                $data['Network_Devices'] = $latestRecord->network_devices;
+            }
 
             return $data;
         }
@@ -552,6 +563,7 @@ class DashboardController extends Controller
                     'GPU Power' => $latestRecord->gpu_power,
                     'GPU Clock' => $latestRecord->gpu_clock,
                 ],
+                'Network_Devices' => $latestRecord->network_devices,
             ];
         }
 
@@ -564,6 +576,7 @@ class DashboardController extends Controller
             'Version' => [],
             'Config Model' => [],
             'SSD_Status' => [],
+            'Network_Devices' => null,
         ];
     }
 
