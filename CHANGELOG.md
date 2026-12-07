@@ -3,6 +3,18 @@
 All notable changes to **NGC Dashboard** are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
+## [1.0.3] - 2026-12-07
+### Added
+- Rebuilt `NGCTelemetryAgent` in WPF (.NET 9, C# 13, MVVM) with Light Slate dashboard-matched UI, `LibreHardwareMonitorLib` 0.9.6 (PawnIO), and native Win32 NVMe SMART IOCTL querying.
+- Added air-gapped self-update system (manual check/install + server-side global/plant/node Force Update) with SHA-256 verification and atomic `.bak` rollback.
+- Added **Network Devices** tab and **Infra Health** tab (`LinkSpeed`, `RxErrors`/`TxErrors`, gateway/server ping, HTTP latency) linked directly to Fleet Dashboard node cards.
+- Added `scripts/Diagnose-AgentNetwork.ps1` and hardened `Bootstrap-NGCAgent.ps1` with streaming downloads, PawnIO skip check, safe swap, and failure diagnostic logs.
+
+### Fixed
+- Fixed LabVIEW `PC_Info.xml` `xmlns` namespace parsing so Plant/Line/Tier values resolve accurately.
+- Fixed `.NET HttpClient` `Transfer-Encoding: chunked` and system proxy/WPAD hangs on isolated `172.16.x.x` VLANs.
+- Fixed Laravel `419 Page Expired` errors on/after logout.
+
 ## [1.0.2] - 2026-11-20
 ### Added
 - Upgraded Edge Telemetry Agent to .NET 9.0 (C# 13) with 100% self-contained single-file compilation and zero third-party dependencies.

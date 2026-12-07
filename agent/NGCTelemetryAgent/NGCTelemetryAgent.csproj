@@ -11,7 +11,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>NGCTelemetryAgent</RootNamespace>
     <AssemblyName>NGCTelemetryAgent</AssemblyName>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
 
     <!-- Standalone Zero-Dependency Single-File Packaging -->
     <PublishSingleFile>true</PublishSingleFile>
