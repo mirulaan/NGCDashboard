@@ -76,6 +76,7 @@ class DashboardController extends Controller
                             'GPU Power' => $latestLog->gpu_power,
                             'GPU Clock' => $latestLog->gpu_clock,
                         ],
+                        'Infra_Health' => $latestLog->infra_health,
                     ];
                 }
 
@@ -87,6 +88,7 @@ class DashboardController extends Controller
                     'data'   => $nodeData, 
                     'ip_address' => $latestLog?->ip_address,
                     'agent_version' => $latestLog?->agent_version,
+                    'infra_health' => $nodeData['Infra_Health'] ?? $latestLog?->infra_health,
                 ];
             }
         }
@@ -128,6 +130,21 @@ class DashboardController extends Controller
             'Network_Devices.*.Name' => 'required_with:Network_Devices|string',
             'Network_Devices.*.Ip' => 'required_with:Network_Devices|string',
             'Network_Devices.*.Online' => 'required_with:Network_Devices|boolean',
+
+            'Infra_Health' => 'nullable|array',
+            'Infra_Health.Status' => 'nullable|string',
+            'Infra_Health.StatusReason' => 'nullable|string',
+            'Infra_Health.AdapterName' => 'nullable|string',
+            'Infra_Health.LinkSpeed' => 'nullable|string',
+            'Infra_Health.LinkSpeedMbps' => 'nullable|numeric',
+            'Infra_Health.RxErrors' => 'nullable|integer',
+            'Infra_Health.TxErrors' => 'nullable|integer',
+            'Infra_Health.RxDiscards' => 'nullable|integer',
+            'Infra_Health.TxDiscards' => 'nullable|integer',
+            'Infra_Health.ServerPingMs' => 'nullable|integer',
+            'Infra_Health.ServerHttpStatus' => 'nullable|integer',
+            'Infra_Health.ServerHttpLatencyMs' => 'nullable|integer',
+            'Infra_Health.GatewayPingMs' => 'nullable|integer',
         ]);
 
         // Fix PowerShell's 1-item JSON quirk: If it's a single flat object, wrap it in an array
@@ -181,6 +198,7 @@ class DashboardController extends Controller
             'gpu_power' => $validated['PC Thermal']['GPU Power'] ?? null,
             'gpu_clock' => $validated['PC Thermal']['GPU Clock'] ?? null,
             'network_devices' => $validated['Network_Devices'] ?? null,
+            'infra_health' => $validated['Infra_Health'] ?? null,
         ]);
 
         // 2. Loop through SSDs and save them linked to this log
@@ -506,6 +524,9 @@ class DashboardController extends Controller
             if (! array_key_exists('Network_Devices', $data) && $latestRecord && $latestRecord->network_devices !== null) {
                 $data['Network_Devices'] = $latestRecord->network_devices;
             }
+            if (! array_key_exists('Infra_Health', $data) && $latestRecord && $latestRecord->infra_health !== null) {
+                $data['Infra_Health'] = $latestRecord->infra_health;
+            }
 
             return $data;
         }
@@ -564,6 +585,7 @@ class DashboardController extends Controller
                     'GPU Clock' => $latestRecord->gpu_clock,
                 ],
                 'Network_Devices' => $latestRecord->network_devices,
+                'Infra_Health' => $latestRecord->infra_health,
             ];
         }
 
@@ -577,6 +599,7 @@ class DashboardController extends Controller
             'Config Model' => [],
             'SSD_Status' => [],
             'Network_Devices' => null,
+            'Infra_Health' => null,
         ];
     }
 

@@ -16,6 +16,7 @@ public class TelemetryCollectorService
 {
     private readonly AgentConfig _config;
     private readonly HardwareSensorService _sensors;
+    private readonly InfraHealthService _infraHealth = new();
     private readonly Stopwatch _uptime = Stopwatch.StartNew();
 
     public TelemetryCollectorService(AgentConfig config, HardwareSensorService sensors)
@@ -44,10 +45,11 @@ public class TelemetryCollectorService
         ExtractStorageHealth(payload);
         ExtractThermals(payload);
 
-        // 6. Local Network Device Reachability (Parallel ICMP Ping)
+        // 6. Local Network Device Reachability & Infra Health (Parallel ICMP Ping / NIC Link Check)
         if (includeNetworkProbe)
         {
             payload.NetworkDevices = ProbeNetworkDevicesAsync(payload.Tier1).GetAwaiter().GetResult();
+            payload.InfraHealth = _infraHealth.CheckAsync(_config.ServerUrl).GetAwaiter().GetResult();
         }
 
         return payload;

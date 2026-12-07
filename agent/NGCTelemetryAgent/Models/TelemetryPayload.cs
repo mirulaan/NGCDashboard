@@ -40,6 +40,9 @@ public class TelemetryPayload
 
     [JsonPropertyName("Network_Devices")]
     public List<NetworkDeviceStatus> NetworkDevices { get; set; } = new();
+
+    [JsonPropertyName("Infra_Health")]
+    public InfraHealthStatus? InfraHealth { get; set; }
 }
 
 public class AgentInfo
@@ -147,4 +150,85 @@ public class NetworkDeviceStatus
 
     [JsonPropertyName("Online")]
     public bool Online { get; set; }
+}
+
+public class InfraHealthStatus
+{
+    [JsonPropertyName("Status")]
+    public string Status { get; set; } = "HEALTHY"; // HEALTHY, DEGRADED, CRITICAL
+
+    [JsonPropertyName("StatusReason")]
+    public string StatusReason { get; set; } = "All links nominal";
+
+    [JsonPropertyName("AdapterName")]
+    public string AdapterName { get; set; } = "";
+
+    [JsonPropertyName("LinkSpeed")]
+    public string LinkSpeed { get; set; } = "-";
+
+    [JsonPropertyName("LinkSpeedMbps")]
+    public long LinkSpeedMbps { get; set; }
+
+    [JsonPropertyName("RxErrors")]
+    public long RxErrors { get; set; }
+
+    [JsonPropertyName("TxErrors")]
+    public long TxErrors { get; set; }
+
+    [JsonPropertyName("RxDiscards")]
+    public long RxDiscards { get; set; }
+
+    [JsonPropertyName("TxDiscards")]
+    public long TxDiscards { get; set; }
+
+    [JsonPropertyName("GatewayIp")]
+    public string GatewayIp { get; set; } = "";
+
+    [JsonPropertyName("GatewayReachable")]
+    public bool GatewayReachable { get; set; }
+
+    [JsonPropertyName("GatewayPingMs")]
+    public long? GatewayPingMs { get; set; }
+
+    [JsonPropertyName("ServerIp")]
+    public string ServerIp { get; set; } = "";
+
+    [JsonPropertyName("ServerPingMs")]
+    public long? ServerPingMs { get; set; }
+
+    [JsonPropertyName("ServerHttpStatus")]
+    public int? ServerHttpStatus { get; set; }
+
+    [JsonPropertyName("ServerHttpLatencyMs")]
+    public long? ServerHttpLatencyMs { get; set; }
+
+    [JsonPropertyName("Adapters")]
+    public List<NetworkAdapterHealth> Adapters { get; set; } = new();
+}
+
+public class NetworkAdapterHealth
+{
+    [JsonPropertyName("Name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("Ip")]
+    public string Ip { get; set; } = "";
+
+    [JsonPropertyName("LinkSpeed")]
+    public string LinkSpeed { get; set; } = "-";
+
+    [JsonPropertyName("LinkSpeedMbps")]
+    public long LinkSpeedMbps { get; set; }
+
+    [JsonPropertyName("RxErrors")]
+    public long RxErrors { get; set; }
+
+    [JsonPropertyName("TxErrors")]
+    public long TxErrors { get; set; }
+
+    [JsonPropertyName("Discards")]
+    public long Discards { get; set; }
+
+    [JsonPropertyName("Status")]
+    public string Status { get; set; } = "HEALTHY";
 }

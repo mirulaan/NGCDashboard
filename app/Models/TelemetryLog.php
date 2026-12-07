@@ -16,10 +16,12 @@ class TelemetryLog extends Model
         'cpu_temp', 'cpu_thermal_throttle',
         'gpu_temp', 'gpu_power', 'gpu_clock', // <-- Add these new columns here
         'network_devices',
+        'infra_health',
     ];
 
     protected $casts = [
         'network_devices' => 'array',
+        'infra_health' => 'array',
     ];
 
     // Define the relationship: One Log has Many SSDs

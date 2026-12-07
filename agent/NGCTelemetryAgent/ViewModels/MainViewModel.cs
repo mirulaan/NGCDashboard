@@ -106,6 +106,22 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private bool _isPingingNetwork;
     private bool _enableEth4PoeSwitch;
 
+    // Infra Health Tab
+    private readonly InfraHealthService _infraHealthService = new();
+    private string _infraStatusBadge = "CHECKING";
+    private string _infraStatusReason = "Checking uplink & server reachability...";
+    private string _infraLastCheckedText = "Checked: --:--:--";
+    private string _infraUplinkSpeed = "--";
+    private string _infraUplinkDetail = "Adapter: --";
+    private string _infraServerHttpText = "--";
+    private string _infraServerPingText = "Server Ping: --";
+    private string _infraGatewayPingText = "Gateway: --";
+    private string _infraPacketErrorsText = "RxErr: 0 | TxErr: 0 | Discards: 0";
+    private bool _isInfraHealthy = true;
+    private bool _isInfraDegraded;
+    private bool _isInfraCritical;
+    private bool _isCheckingInfra;
+
     // Backup Card
     private string _backupScheduleDisplay = "18:00:00";
     private string _backupStatusBadge = "PENDING";
@@ -160,6 +176,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         PushNowCommand = new AsyncRelayCommand(PushNowAsync);
         RefreshAuditCommand = new RelayCommand(RefreshVisionAuditing);
         PingNowCommand = new AsyncRelayCommand(RefreshNetworkDevicesAsync);
+        CheckInfraNowCommand = new AsyncRelayCommand(RefreshInfraHealthAsync);
         RunBackupNowCommand = new AsyncRelayCommand(RunBackupNowAsync);
         CheckUpdatesCommand = new AsyncRelayCommand(CheckForUpdatesAsync);
         InstallUpdateCommand = new AsyncRelayCommand(InstallUpdateAsync, () => CanInstallUpdate);
@@ -184,16 +201,19 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         RefreshHardwareVitals();
         RefreshVisionAuditing();
         _ = RefreshNetworkDevicesAsync();
+        _ = RefreshInfraHealthAsync();
     }
 
     public ObservableCollection<SsdGridItem> SsdItems { get; } = new();
     public ObservableCollection<KeyValueRow> VisionModels { get; } = new();
     public ObservableCollection<KeyValueRow> SoftwareVersions { get; } = new();
     public ObservableCollection<NetworkDeviceGroupItem> NetworkDeviceGroups { get; } = new();
+    public ObservableCollection<NetworkAdapterHealth> InfraAdapters { get; } = new();
 
     public ICommand PushNowCommand { get; }
     public ICommand RefreshAuditCommand { get; }
     public ICommand PingNowCommand { get; }
+    public ICommand CheckInfraNowCommand { get; }
     public ICommand RunBackupNowCommand { get; }
     public ICommand CheckUpdatesCommand { get; }
     public ICommand InstallUpdateCommand { get; }
@@ -234,6 +254,19 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool HasOfflineNetworkDevices { get => _hasOfflineNetworkDevices; set => SetProperty(ref _hasOfflineNetworkDevices, value); }
     public string NetworkLastCheckedText { get => _networkLastCheckedText; set => SetProperty(ref _networkLastCheckedText, value); }
     public bool IsPingingNetwork { get => _isPingingNetwork; set => SetProperty(ref _isPingingNetwork, value); }
+
+    public string InfraStatusBadge { get => _infraStatusBadge; set => SetProperty(ref _infraStatusBadge, value); }
+    public string InfraStatusReason { get => _infraStatusReason; set => SetProperty(ref _infraStatusReason, value); }
+    public string InfraLastCheckedText { get => _infraLastCheckedText; set => SetProperty(ref _infraLastCheckedText, value); }
+    public string InfraUplinkSpeed { get => _infraUplinkSpeed; set => SetProperty(ref _infraUplinkSpeed, value); }
+    public string InfraUplinkDetail { get => _infraUplinkDetail; set => SetProperty(ref _infraUplinkDetail, value); }
+    public string InfraServerHttpText { get => _infraServerHttpText; set => SetProperty(ref _infraServerHttpText, value); }
+    public string InfraServerPingText { get => _infraServerPingText; set => SetProperty(ref _infraServerPingText, value); }
+    public string InfraGatewayPingText { get => _infraGatewayPingText; set => SetProperty(ref _infraGatewayPingText, value); }
+    public string InfraPacketErrorsText { get => _infraPacketErrorsText; set => SetProperty(ref _infraPacketErrorsText, value); }
+    public bool IsInfraHealthy { get => _isInfraHealthy; set => SetProperty(ref _isInfraHealthy, value); }
+    public bool IsInfraDegraded { get => _isInfraDegraded; set => SetProperty(ref _isInfraDegraded, value); }
+    public bool IsInfraCritical { get => _isInfraCritical; set => SetProperty(ref _isInfraCritical, value); }
     public bool EnableEth4PoeSwitch
     {
         get => _enableEth4PoeSwitch;
@@ -452,6 +485,56 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         finally
         {
             IsPingingNetwork = false;
+        }
+    }
+
+    public async Task RefreshInfraHealthAsync()
+    {
+        if (_isCheckingInfra) return;
+        _isCheckingInfra = true;
+        try
+        {
+            var infra = await _infraHealthService.CheckAsync(_config.ServerUrl);
+            await _uiDispatcher.InvokeAsync(() =>
+            {
+                InfraStatusBadge = infra.Status;
+                InfraStatusReason = infra.StatusReason;
+                InfraLastCheckedText = $"Checked: {DateTime.Now:HH:mm:ss}";
+                IsInfraHealthy = infra.Status == "HEALTHY";
+                IsInfraDegraded = infra.Status == "DEGRADED";
+                IsInfraCritical = infra.Status == "CRITICAL";
+
+                InfraUplinkSpeed = infra.LinkSpeed;
+                InfraUplinkDetail = string.IsNullOrEmpty(infra.AdapterName)
+                    ? "No 172.16.x.x adapter active"
+                    : $"Adapter: {infra.AdapterName} ({infra.LinkSpeedMbps} Mbps)";
+
+                InfraServerHttpText = infra.ServerHttpStatus.HasValue
+                    ? $"HTTP {infra.ServerHttpStatus.Value} ({infra.ServerHttpLatencyMs} ms)"
+                    : "Unreachable";
+                InfraServerPingText = !string.IsNullOrEmpty(infra.ServerIp)
+                    ? $"Server {infra.ServerIp} • Ping: {(infra.ServerPingMs.HasValue ? $"{infra.ServerPingMs} ms" : "Timeout")}"
+                    : "Server IP unknown";
+
+                InfraGatewayPingText = !string.IsNullOrEmpty(infra.GatewayIp)
+                    ? $"{infra.GatewayIp} ({(infra.GatewayReachable ? $"{infra.GatewayPingMs} ms" : "Unreachable")})"
+                    : "No Gateway";
+                InfraPacketErrorsText = $"RxErr: {infra.RxErrors}  |  TxErr: {infra.TxErrors}  |  Discards: {infra.RxDiscards + infra.TxDiscards}";
+
+                InfraAdapters.Clear();
+                foreach (var adapter in infra.Adapters)
+                {
+                    InfraAdapters.Add(adapter);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            _logService.Log($"Infra health check failed: {ex.Message}", "ERROR");
+        }
+        finally
+        {
+            _isCheckingInfra = false;
         }
     }
 

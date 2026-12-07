@@ -187,6 +187,46 @@
                         </div>
                     @endif
 
+                    <!-- Infra Health Pill -->
+                    @if(!empty($node['infra_health']))
+                        @php
+                            $infra = $node['infra_health'];
+                            $infraStatus = strtoupper($infra['Status'] ?? 'HEALTHY');
+                            $linkSpeed = $infra['LinkSpeed'] ?? '-';
+                            $rxErr = (int)($infra['RxErrors'] ?? 0);
+                            $txErr = (int)($infra['TxErrors'] ?? 0);
+                            $totalErr = $rxErr + $txErr;
+                            $httpMs = $infra['ServerHttpLatencyMs'] ?? null;
+                            $reason = $infra['StatusReason'] ?? 'All links nominal';
+                            $infraClass = match ($infraStatus) {
+                                'CRITICAL' => 'bg-rose-50 border-rose-300 text-rose-700',
+                                'DEGRADED' => 'bg-amber-50 border-amber-300 text-amber-700',
+                                default    => 'bg-emerald-50 border-emerald-200 text-emerald-700',
+                            };
+                            $infraDot = match ($infraStatus) {
+                                'CRITICAL' => 'bg-rose-500',
+                                'DEGRADED' => 'bg-amber-500',
+                                default    => 'bg-emerald-500',
+                            };
+                            $infraTooltip = sprintf(
+                                'Infra: %s (%s) | Link: %s | RxErr: %d, TxErr: %d | Server HTTP: %s',
+                                $infraStatus,
+                                $reason,
+                                $linkSpeed,
+                                $rxErr,
+                                $txErr,
+                                $httpMs !== null ? "{$httpMs}ms" : '-'
+                            );
+                        @endphp
+                        <div class="mb-2.5 flex items-center justify-between px-2 py-1 rounded-lg border text-[10px] font-bold {{ $infraClass }}" title="{{ $infraTooltip }}">
+                            <span class="flex items-center gap-1.5">
+                                <span class="w-1.5 h-1.5 rounded-full {{ $infraDot }}"></span>
+                                INFRA: {{ $infraStatus }}
+                            </span>
+                            <span class="font-mono">{{ $linkSpeed }}@if($totalErr > 0) • {{ $totalErr }} Err @endif</span>
+                        </div>
+                    @endif
+
                     <!-- SSD List -->
                     <div class="flex-1 flex flex-col gap-2">
                         @if(isset($node['data']['SSD_Status']))

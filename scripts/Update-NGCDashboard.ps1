@@ -141,8 +141,8 @@ $robocopyArgs = @(
     $Source,
     $Destination,
     "/E",
-    "/XF", ".env", "*.sqlite", "*.sqlite-wal", "*.sqlite-shm", "agent-rollout.json",
-    "/XD", "storage", ".git", "node_modules", "NGCDashboard_Data", "public\scripts\agent_build", "agent\NGCTelemetryAgent\bin", "agent\NGCTelemetryAgent\obj",
+    "/XF", ".env", "*.sqlite", "*.sqlite-wal", "*.sqlite-shm", "agent-rollout.json", "PawnIO_setup.exe",
+    "/XD", "storage", ".git", "node_modules", "NGCDashboard_Data", "public\scripts\agent_build", "public\scripts\update", "agent\dist", "agent\NGCTelemetryAgent\bin", "agent\NGCTelemetryAgent\obj",
     "/R:2",
     "/W:1",
     "/NP"
@@ -213,9 +213,14 @@ if (Test-Path $updateExe) {
     Write-Host "`n>>> [5b/7] No NGCTelemetryAgent.exe found in public/scripts/ (skipping manifest generation)." -ForegroundColor Gray
 }
 
-# Ensure IIS read permissions on public/scripts/update if present
+# Ensure IIS permissions on public/scripts (AppPool write for agent-rollout.json) and public/scripts/update (read)
+if (Test-Path $scriptsDest) {
+    icacls $scriptsDest /grant "IIS AppPool\${AppPoolName}:(M)" /grant "IIS_IUSRS:(R)" /grant "IUSR:(R)" | Out-Null
+}
 if (Test-Path $updateDir) {
-    icacls $updateDir /grant "IIS_IUSRS:(OI)(CI)R" /grant "IUSR:(OI)(CI)R" /grant "IIS AppPool\${AppPoolName}:(OI)(CI)R" /T | Out-Null
+    icacls $updateDir /inheritance:e /T | Out-Null
+    icacls $updateDir /reset /T | Out-Null
+    icacls $updateDir /grant "IIS_IUSRS:(OI)(CI)R" /grant "IUSR:(OI)(CI)R" /grant "Users:(OI)(CI)R" /grant "IIS AppPool\${AppPoolName}:(OI)(CI)R" /T | Out-Null
 }
 
 # Step 6: Database Migrations and Cache Optimization
