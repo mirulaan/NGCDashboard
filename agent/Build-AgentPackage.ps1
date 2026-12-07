@@ -118,21 +118,7 @@ $manifestObj = [ordered]@{
 }
 $manifestObj | ConvertTo-Json -Depth 3 | Set-Content -Path $manifestDestination -Encoding UTF8
 
-# 6. Compress Zip in OutputDir
-$zipDestination = Join-Path $OutputDir "NGCTelemetryAgent.zip"
-for ($attempt = 1; $attempt -le 5; $attempt++) {
-    try {
-        Start-Sleep -Milliseconds (400 * $attempt)
-        Compress-Archive -Path $builtExe -DestinationPath $zipDestination -CompressionLevel Optimal -Force
-        break
-    } catch {
-        if ($attempt -eq 5) {
-            Write-Warning "Zip packaging skipped due to file lock."
-        }
-    }
-}
-
-# 6b. Download PawnIO_setup.exe (or copy from agent\packages\ if offline)
+# 6. Download PawnIO_setup.exe (or copy from agent\packages\ if offline)
 $pawnIoDestination = Join-Path $OutputDir "PawnIO_setup.exe"
 $pawnIoCached = Join-Path $localNugetDir "PawnIO_setup.exe"
 $pawnIoUrl = "https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe"
@@ -156,6 +142,39 @@ if (Test-Path $pawnIoCached) {
     }
 }
 
+# 6b. Pack everything into single NGCTelemetryAgent.zip and remove loose binaries
+$zipDestination = Join-Path $OutputDir "NGCTelemetryAgent.zip"
+$filesToPack = [System.Collections.Generic.List[string]]::new()
+$filesToPack.Add($builtExe)
+$filesToPack.Add($manifestDestination)
+if (Test-Path $pawnIoDestination) {
+    $filesToPack.Add($pawnIoDestination)
+}
+
+$zipPacked = $false
+for ($attempt = 1; $attempt -le 5; $attempt++) {
+    try {
+        Start-Sleep -Milliseconds (400 * $attempt)
+        Compress-Archive -Path $filesToPack -DestinationPath $zipDestination -CompressionLevel Optimal -Force
+        $zipPacked = $true
+        break
+    } catch {
+        if ($attempt -eq 5) {
+            Write-Error "Failed to pack NGCTelemetryAgent.zip due to file lock."
+            Exit 1
+        }
+    }
+}
+
+if ($zipPacked) {
+    Remove-Item -Path $builtExe, $manifestDestination -Force -ErrorAction SilentlyContinue
+    if (Test-Path $pawnIoDestination) {
+        Remove-Item -Path $pawnIoDestination -Force -ErrorAction SilentlyContinue
+    }
+    $zipSizeMB = [math]::Round(((Get-Item $zipDestination).Length / 1MB), 2)
+    Write-Host "Packed single distribution archive ($zipSizeMB MB): $zipDestination" -ForegroundColor Green
+}
+
 # 7. Generate 1-Click Server Deploy Script (Deploy-ToServer.bat)
 $deployBatPath = Join-Path $OutputDir "Deploy-ToServer.bat"
 $deployBatContent = @"
@@ -166,14 +185,14 @@ set "IIS_SCRIPTS=C:\inetpub\wwwroot\NGCDashboard\public\scripts"
 set "IIS_UPDATE=%IIS_SCRIPTS%\update"
 
 echo ==========================================================
-echo   NGC Telemetry Agent v$agentVersion - Deploy to IIS Server
+echo   NGC Telemetry Agent v$agentVersion - Unzip ^& Deploy to IIS
 echo ==========================================================
-echo Source:      %SRC_DIR%
+echo Source:      %SRC_DIR%NGCTelemetryAgent.zip
 echo Destination: %IIS_UPDATE%
 echo.
 
-if not exist "%SRC_DIR%NGCTelemetryAgent.exe" (
-    echo [ERROR] NGCTelemetryAgent.exe not found in %SRC_DIR%
+if not exist "%SRC_DIR%NGCTelemetryAgent.zip" (
+    echo [ERROR] NGCTelemetryAgent.zip not found in %SRC_DIR%
     pause
     exit /b 1
 )
@@ -182,32 +201,16 @@ if not exist "%IIS_UPDATE%" (
     mkdir "%IIS_UPDATE%"
 )
 
-copy /Y "%SRC_DIR%NGCTelemetryAgent.exe" "%IIS_UPDATE%\NGCTelemetryAgent.exe" >NUL
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -Path '%SRC_DIR%NGCTelemetryAgent.zip' -DestinationPath '%IIS_UPDATE%' -Force"
 if errorlevel 1 (
-    echo [ERROR] Failed to copy NGCTelemetryAgent.exe to %IIS_UPDATE% ^(Run as Administrator?^)
+    echo [ERROR] Failed to extract NGCTelemetryAgent.zip ^(Run as Administrator?^)
     pause
     exit /b 1
 )
-del /F /Q "%SRC_DIR%NGCTelemetryAgent.exe" >NUL 2>&1
 
-if exist "%SRC_DIR%agent-manifest.json" (
-    copy /Y "%SRC_DIR%agent-manifest.json" "%IIS_UPDATE%\agent-manifest.json" >NUL
-    if errorlevel 1 (
-        echo [ERROR] Failed to copy agent-manifest.json to %IIS_UPDATE%
-        pause
-        exit /b 1
-    )
-    del /F /Q "%SRC_DIR%agent-manifest.json" >NUL 2>&1
-)
-
-if exist "%SRC_DIR%PawnIO_setup.exe" (
-    copy /Y "%SRC_DIR%PawnIO_setup.exe" "%IIS_SCRIPTS%\PawnIO_setup.exe" >NUL
-    if errorlevel 1 (
-        echo [ERROR] Failed to copy PawnIO_setup.exe to %IIS_SCRIPTS%
-        pause
-        exit /b 1
-    )
-    del /F /Q "%SRC_DIR%PawnIO_setup.exe" >NUL 2>&1
+if exist "%IIS_UPDATE%\PawnIO_setup.exe" (
+    copy /Y "%IIS_UPDATE%\PawnIO_setup.exe" "%IIS_SCRIPTS%\PawnIO_setup.exe" >NUL
+    del /F /Q "%IIS_UPDATE%\PawnIO_setup.exe" >NUL 2>&1
     icacls "%IIS_SCRIPTS%\PawnIO_setup.exe" /inheritance:e >NUL 2>&1
     icacls "%IIS_SCRIPTS%\PawnIO_setup.exe" /reset >NUL 2>&1
     icacls "%IIS_SCRIPTS%\PawnIO_setup.exe" /grant "IIS_IUSRS:R" /grant "IUSR:R" /grant "Users:R" >NUL 2>&1
@@ -218,7 +221,7 @@ icacls "%IIS_UPDATE%" /inheritance:e /T >NUL 2>&1
 icacls "%IIS_UPDATE%" /reset /T >NUL 2>&1
 icacls "%IIS_UPDATE%" /grant "IIS_IUSRS:(OI)(CI)R" /grant "IUSR:(OI)(CI)R" /grant "Users:(OI)(CI)R" /T >NUL 2>&1
 
-echo [SUCCESS] Moved NGCTelemetryAgent v$agentVersion to:
+echo [SUCCESS] Extracted NGCTelemetryAgent v$agentVersion to:
 echo   %IIS_UPDATE%\NGCTelemetryAgent.exe
 echo   %IIS_UPDATE%\agent-manifest.json
 if exist "%IIS_SCRIPTS%\PawnIO_setup.exe" (
@@ -232,11 +235,6 @@ Set-Content -Path $deployBatPath -Value $deployBatContent -Encoding ASCII
 Write-Host "`n==========================================================" -ForegroundColor Cyan
 Write-Host "   Build Complete! Output in: $OutputDir" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  1. $builtExe" -ForegroundColor White
-Write-Host "  2. $manifestDestination" -ForegroundColor White
-Write-Host "  3. $zipDestination" -ForegroundColor White
-Write-Host "  4. $deployBatPath" -ForegroundColor White
-if (Test-Path $pawnIoDestination) {
-    Write-Host "  5. $pawnIoDestination" -ForegroundColor White
-}
-Write-Host "`nCopy this folder to the server and run 'Deploy-ToServer.bat'." -ForegroundColor Yellow
+Write-Host "  1. $zipDestination" -ForegroundColor White
+Write-Host "  2. $deployBatPath" -ForegroundColor White
+Write-Host "`nCopy these 2 files to the server and run 'Deploy-ToServer.bat'." -ForegroundColor Yellow

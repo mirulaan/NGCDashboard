@@ -66,15 +66,7 @@ $binaryFallbackUrl = "http://$ServerIp/scripts/NGCTelemetryAgent.exe"
 $zipFallbackUrl = "http://$ServerIp/scripts/NGCTelemetryAgent.zip"
 $targetExe = "$agentDir\NGCTelemetryAgent.exe"
 
-# 3b. STOP RUNNING AGENT BEFORE BINARY REPLACEMENT
-$runningAgent = Get-Process -Name "NGCTelemetryAgent" -ErrorAction SilentlyContinue
-if ($runningAgent) {
-    Write-BootstrapLog "Stopping running NGCTelemetryAgent before binary update..." "WARNING"
-    $runningAgent | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
-}
-
-# 3c. OPTIONAL SILENT PAWNIO DRIVER INSTALL (SKIP IF ALREADY INSTALLED)
+# 3b. OPTIONAL SILENT PAWNIO DRIVER INSTALL (SKIP IF ALREADY INSTALLED)
 $pawnIoInstalled = (Get-Service -Name "PawnIO" -ErrorAction SilentlyContinue) -or
                    (Test-Path "$env:SystemRoot\System32\drivers\PawnIO.sys") -or
                    (Test-Path "$env:ProgramFiles\PawnIO")
@@ -114,6 +106,8 @@ try {
 }
 
 $stagedExe = "$agentDir\NGCTelemetryAgent.download.exe"
+Remove-Item -Path $stagedExe -Force -ErrorAction SilentlyContinue
+
 try {
     Write-BootstrapLog "Downloading binary from $updateExeUrl..."
     Invoke-WebRequest -Uri $updateExeUrl -OutFile $stagedExe -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
@@ -125,7 +119,6 @@ try {
             }
             Write-BootstrapLog "SHA-256 checksum verified." "SUCCESS"
         }
-        Move-Item -Path $stagedExe -Destination $targetExe -Force
         $downloadSucceeded = $true
     }
 } catch {
@@ -136,35 +129,57 @@ try {
 if (-not $downloadSucceeded) {
     try {
         Write-BootstrapLog "Downloading fallback binary from $binaryFallbackUrl..."
-        Invoke-WebRequest -Uri $binaryFallbackUrl -OutFile $targetExe -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
-        if ((Test-Path $targetExe) -and (Get-Item $targetExe).Length -gt 100000) {
+        Invoke-WebRequest -Uri $binaryFallbackUrl -OutFile $stagedExe -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+        if ((Test-Path $stagedExe) -and (Get-Item $stagedExe).Length -gt 100000) {
             $downloadSucceeded = $true
         }
     } catch {
+        Remove-Item -Path $stagedExe -Force -ErrorAction SilentlyContinue
         Write-BootstrapLog "Fallback binary download failed: $($_.Exception.Message). Trying zip..." "WARNING"
     }
 }
 
 if (-not $downloadSucceeded) {
     $zipPath = "$agentDir\agent_package.zip"
+    $zipExtractDir = "$agentDir\_zip_stage"
     try {
         Write-BootstrapLog "Downloading fallback package from $zipFallbackUrl..."
         Invoke-WebRequest -Uri $zipFallbackUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
         if ((Test-Path $zipPath) -and (Get-Item $zipPath).Length -gt 10000) {
-            Expand-Archive -Path $zipPath -DestinationPath $agentDir -Force
+            if (Test-Path $zipExtractDir) { Remove-Item -Path $zipExtractDir -Recurse -Force -ErrorAction SilentlyContinue }
+            Expand-Archive -Path $zipPath -DestinationPath $zipExtractDir -Force
             Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
-            $downloadSucceeded = $true
+            $extractedExe = Join-Path $zipExtractDir "NGCTelemetryAgent.exe"
+            if ((Test-Path $extractedExe) -and (Get-Item $extractedExe).Length -gt 100000) {
+                Move-Item -Path $extractedExe -Destination $stagedExe -Force
+                $downloadSucceeded = $true
+            }
+            Remove-Item -Path $zipExtractDir -Recurse -Force -ErrorAction SilentlyContinue
         }
     } catch {
+        Remove-Item -Path $zipExtractDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path $stagedExe -Force -ErrorAction SilentlyContinue
         Write-BootstrapLog "Zip fallback download failed: $($_.Exception.Message)" "ERROR"
     }
 }
 
-# 5. INITIALIZE DEFAULT CONFIG.JSON IF ABSENT
-if (-not $downloadSucceeded -or -not (Test-Path $targetExe)) {
-    Write-BootstrapLog "Aborting bootstrap: NGCTelemetryAgent.exe download failed. Legacy tasks preserved." "ERROR"
+# 4b. STOP RUNNING AGENT ONLY AFTER DOWNLOAD & VERIFICATION SUCCEED, THEN SWAP BINARY
+if (-not $downloadSucceeded -or -not (Test-Path $stagedExe)) {
+    Write-BootstrapLog "Aborting bootstrap: NGCTelemetryAgent.exe download failed. Running agent & legacy tasks untouched." "ERROR"
     Exit 1
 }
+
+$runningAgent = Get-Process -Name "NGCTelemetryAgent" -ErrorAction SilentlyContinue
+if ($runningAgent) {
+    Write-BootstrapLog "Download complete. Stopping running NGCTelemetryAgent to apply update..." "WARNING"
+    $runningAgent | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+}
+
+Move-Item -Path $stagedExe -Destination $targetExe -Force
+Write-BootstrapLog "Updated binary placed at $targetExe." "SUCCESS"
+
+# 5. INITIALIZE DEFAULT CONFIG.JSON IF ABSENT
 
 $configPath = "$agentDir\config.json"
 if (-not (Test-Path $configPath)) {
